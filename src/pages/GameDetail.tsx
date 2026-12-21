@@ -3,8 +3,8 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Clock, FileText, Image, Play, Square, Star, Trash2, TriangleAlert, Wine } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ArtworkPicker } from "../components/ArtworkPicker";
-import { fallbackBackground } from "../components/Artwork";
-import { SOURCE_LABEL } from "../components/GameCard";
+import { Art, fallbackBackground } from "../components/Artwork";
+import { PlatformBadge, SyncBadge } from "../components/SyncBadge";
 import { LaunchSettings } from "../components/LaunchSettings";
 import { Modal } from "../components/Modal";
 import { SavesPanel } from "../components/SavesPanel";
@@ -39,21 +39,21 @@ export function GameDetail() {
     <div className="flex h-full flex-col overflow-y-auto">
       {/* hero */}
       <div className="relative h-72 shrink-0 overflow-hidden">
-        {game.heroUrl ? <img src={game.heroUrl} alt="" className="size-full object-cover" draggable={false} /> : <div className="size-full" style={{ background: fallbackBackground(game.name) }} />}
+        <Art url={game.heroUrl} className="size-full object-cover" fallback={<div className="size-full" style={{ background: fallbackBackground(game.name) }} />} />
         <div className="absolute inset-0 bg-gradient-to-t from-base via-base/40 to-transparent" />
+        <div className="ambient pointer-events-none absolute inset-0 mix-blend-screen" />
         <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
         <button onClick={() => setView(prevView)} className="glass absolute left-6 top-10 flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm text-slate-200 hover:text-white">
           <ArrowLeft size={15} />Back
         </button>
         <div className="absolute inset-x-8 bottom-6 flex items-end gap-6">
           <div className="min-w-0 flex-1">
-            {game.logoUrl ? (
-              <img src={game.logoUrl} alt={game.name} className="max-h-24 max-w-sm object-contain drop-shadow-2xl" draggable={false} />
-            ) : (
-              <h1 className="text-4xl font-bold tracking-tight drop-shadow-lg">{game.name}</h1>
-            )}
+            <Art url={game.logoUrl} alt={game.name} className="max-h-24 max-w-sm object-contain drop-shadow-2xl"
+              fallback={<h1 className="text-4xl font-bold tracking-tight drop-shadow-lg">{game.name}</h1>} />
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Pill>{SOURCE_LABEL[game.source]}</Pill>
+              <PlatformBadge source={game.source} className="py-1" />
+              {game.origin === "scan" && <Pill>Found by library scan</Pill>}
+              <SyncBadge status={game.syncStatus} />
               {isRunning && <Pill tone="good"><span className="size-1.5 animate-pulse rounded-full bg-emerald-300" />Playing</Pill>}
               {crashes > 0 && <Pill tone="warn"><TriangleAlert size={11} />{crashes} recent crash{crashes === 1 ? "" : "es"}</Pill>}
             </div>
@@ -108,7 +108,7 @@ export function GameDetail() {
         ) : (
           <Card className="p-6">
             {game.source === "wine" && !game.bottleId && (
-              <div className="mb-5 flex items-center gap-2 rounded-xl bg-violet-500/10 px-4 py-3 text-xs text-violet-200 ring-1 ring-violet-400/20">
+              <div className="mb-5 flex items-center gap-2 rounded-xl bg-accent2-500/10 px-4 py-3 text-xs text-accent2-200 ring-1 ring-accent2-400/20">
                 <Wine size={14} />Choose the bottle this game is installed in. Scan for bottles in Settings → Wine &amp; Paths.
               </div>
             )}

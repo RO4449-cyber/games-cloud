@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, on } from "./api";
-import type { AppInfo, Game, GameExited, GameUpdate, NewGame, RunningInfo, Settings } from "./types";
+import type { ScanReport, AppInfo, Game, GameExited, GameUpdate, NewGame, RunningInfo, Settings } from "./types";
 
 export type View = "library" | "favorites" | "recent" | "activity" | "doctor" | "settings" | "game";
 
@@ -23,6 +23,9 @@ interface AppStore {
   /** Bumped whenever a background backup finishes, so open timelines can refresh. */
   backupTick: number;
   refreshGames: () => Promise<void>;
+  scanning: boolean;
+  /** Scan Steam / GOG / Epic and merge new games. Quiet mode only toasts when something was added. */
+  scanLibraries: (quiet?: boolean) => Promise<void>;
   init: () => Promise<void>;
   setView: (v: View) => void;
   openGame: (id: string) => void;
@@ -58,6 +61,19 @@ export const useApp = create<AppStore>((set, get) => ({
   toasts: [],
   backupTick: 0,
   refreshGames: async () => set({ games: await api.listGames() }),
+  scanning: false,
+  scanLibraries: async (quiet = false) => {
+    if (get().scanning) return;
+    set({ scanning: true });
+    try {
+      reportScan(await api.scanLibraries(), quiet);
+      set({ games: await api.listGames() });
+    } catch (e) {
+      get().toast(String(e), "error");
+    } finally {
+      set({ scanning: false });
+    }
+  },
 
   init: async () => {
     try {
@@ -81,6 +97,13 @@ export const useApp = create<AppStore>((set, get) => ({
         if (e.crashed) set({ crash: e });
         else if (e.tracked && e.durationSeconds > 0) get().toast(`${e.gameName} — session ${formatDuration(e.durationSeconds)}`, "good");
       }),
+      // Background scan at startup (Rust side).
+      on("library://scanned", async (rep) => {
+        set({ games: await api.listGames() });
+        reportScan(rep, true);
+      }),
+      // SteamGridDB art arriving for freshly scanned games.
+      on("library://artwork", (g) => set({ games: get().games.map((x) => (x.id === g.id ? g : x)) })),
       on("backup://done", async (d) => {
         set({ games: await api.listGames(), backupTick: get().backupTick + 1 });
         const o = d.outcome;
@@ -177,4 +200,15 @@ export function formatBytes(b: number): string {
   if (b >= 1 << 20) return `${(b / (1 << 20)).toFixed(1)} MB`;
   if (b >= 1024) return `${Math.round(b / 1024)} KB`;
   return `${b} B`;
+}
+
+function reportScan(rep: ScanReport, quiet: boolean) {
+  const { toast } = useApp.getState();
+  const n = rep.added.length;
+  if (n > 0) {
+    const names = rep.added.slice(0, 3).map((g) => g.name).join(", ");
+    toast(`Added ${n} game${n === 1 ? "" : "s"}: ${names}${n > 3 ? ` and ${n - 3} more` : ""}`, "good");
+  } else if (!quiet) {
+    toast(rep.found === 0 ? "No installed Steam, GOG or Epic games found" : `Library is up to date · ${rep.found} installed game${rep.found === 1 ? "" : "s"} found`, "info");
+  }
 }

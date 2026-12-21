@@ -3,7 +3,8 @@
 export type AccountMode = "offline" | "google";
 export type StorageKind = "drive_app_data" | "drive_folder" | "local";
 export type AiProvider = "none" | "openai" | "anthropic" | "gemini" | "ollama";
-export type GameSource = "local" | "steam" | "gog" | "wine";
+export type GameSource = "local" | "steam" | "gog" | "epic" | "wine";
+export type Accent = "cyan" | "indigo" | "emerald" | "amber" | "rose";
 export type SyncStatus = "synced" | "syncing" | "queued" | "conflict" | "error" | "offline";
 
 export interface Settings {
@@ -15,8 +16,9 @@ export interface Settings {
   storage: { kind: StorageKind; location: string | null; syncIntervalMinutes: number };
   ai: { provider: AiProvider; model: string | null; ollamaUrl: string; redactSecrets: boolean };
   backup: { encryptionEnabled: boolean; keepLast: number; verifySha256: boolean };
-  ui: { runInBackground: boolean; launchAtLogin: boolean; gamepadNavigation: boolean; reduceMotion: boolean };
+  ui: { runInBackground: boolean; launchAtLogin: boolean; gamepadNavigation: boolean; reduceMotion: boolean; accent: Accent };
   wine: { extraPrefixPaths: string[]; defaultBottleId: string | null };
+  library: { autoScanOnStartup: boolean };
 }
 
 export type GraphicsBackend = "d3dmetal" | "dxvk" | "dxmt" | "wined3d";
@@ -42,6 +44,9 @@ export interface Game {
   syncStatus: SyncStatus;
   favorite: boolean;
   createdAt: string;
+  storeId: string | null;
+  installDir: string | null;
+  origin: "manual" | "scan";
 }
 
 export interface NewGame {
@@ -161,3 +166,7 @@ export interface Detection { manifestName: string | null; suggestions: Suggestio
 export interface ManifestStatus { downloadedAt: string | null; gameCount: number; etag: string | null }
 export interface VaultStatus { hasKey: boolean; fingerprint: string | null }
 export interface StorageInfo { provider: string; location: string }
+
+// ---------------------------------------------------------------- Phase 3.5: store library scan
+
+export interface ScanReport { found: number; added: Game[]; matched: number; ignored: number; steam: number; gog: number; epic: number }

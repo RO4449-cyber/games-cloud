@@ -11,6 +11,7 @@ mod secrets;
 mod savepaths;
 mod settings;
 mod storage;
+mod stores;
 mod state;
 mod tray;
 mod vault;
@@ -19,7 +20,7 @@ mod wine;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 use crate::state::AppState;
 
@@ -54,6 +55,20 @@ pub fn run() {
             });
 
             tray::build(app.handle())?;
+
+            // Pick up newly installed store games in the background.
+            if s.onboarding_complete && s.library.auto_scan_on_startup {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    match commands::run_library_scan(handle.clone()).await {
+                        Ok(rep) => {
+                            log::info!("startup library scan: {} found, {} added", rep.found, rep.added.len());
+                            let _ = handle.emit("library://scanned", rep);
+                        }
+                        Err(e) => log::warn!("startup library scan failed: {e}"),
+                    }
+                });
+            }
 
             // Started by the login item: stay in the tray/menu bar.
             if std::env::args().any(|a| a == "--hidden") && s.onboarding_complete {
@@ -116,6 +131,9 @@ pub fn run() {
             commands::vault_generate,
             commands::vault_export,
             commands::vault_import,
+            commands::scan_libraries,
+            commands::scan_ignored_count,
+            commands::clear_scan_ignores,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Games Cloud")

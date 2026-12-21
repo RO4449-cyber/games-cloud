@@ -69,6 +69,26 @@ pub struct UiSettings {
     pub launch_at_login: bool,
     pub gamepad_navigation: bool,
     pub reduce_motion: bool,
+    /// cyan | indigo | emerald | amber | rose
+    #[serde(default = "default_accent")]
+    pub accent: String,
+}
+
+fn default_accent() -> String {
+    "cyan".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LibrarySettings {
+    /// Look for newly installed Steam / GOG / Epic games each time the app starts.
+    pub auto_scan_on_startup: bool,
+}
+
+impl Default for LibrarySettings {
+    fn default() -> Self {
+        Self { auto_scan_on_startup: true }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,6 +111,7 @@ pub struct Settings {
     pub backup: BackupSettings,
     pub ui: UiSettings,
     pub wine: WineSettings,
+    pub library: LibrarySettings,
 }
 
 impl Default for Settings {
@@ -118,8 +139,10 @@ impl Default for Settings {
                 launch_at_login: false,
                 gamepad_navigation: true,
                 reduce_motion: false,
+                accent: default_accent(),
             },
             wine: WineSettings { extra_prefix_paths: vec![], default_bottle_id: None },
+            library: LibrarySettings::default(),
         }
     }
 }
@@ -145,7 +168,12 @@ pub fn load(conn: &Connection) -> AppResult<Settings> {
     }
 }
 
+pub const ACCENTS: &[&str] = &["cyan", "indigo", "emerald", "amber", "rose"];
+
 pub fn save(conn: &Connection, s: &Settings) -> AppResult<()> {
+    if !ACCENTS.contains(&s.ui.accent.as_str()) {
+        return Err(crate::error::AppError::Msg(format!("Unknown accent '{}'", s.ui.accent)));
+    }
     conn.execute(
         "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",

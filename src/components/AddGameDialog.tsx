@@ -65,12 +65,12 @@ export function AddGameDialog({ open, onClose }: { open: boolean; onClose: () =>
         {source === "wine" && (
           <div className="space-y-3">
             {bottles.length === 0 ? (
-              <p className="rounded-xl bg-violet-500/10 px-4 py-3 text-xs text-violet-200 ring-1 ring-violet-400/20">No bottles yet. Scan in Settings → Wine &amp; Paths, or add a custom prefix there.</p>
+              <p className="rounded-xl bg-accent2-500/10 px-4 py-3 text-xs text-accent2-200 ring-1 ring-accent2-400/20">No bottles yet. Scan in Settings → Wine &amp; Paths, or add a custom prefix there.</p>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {bottles.map((b) => (
                   <button type="button" key={b.id} onClick={() => setBottleId(b.id)}
-                    className={clsx("flex items-center gap-2 rounded-xl px-3 py-2 text-xs ring-1 transition", bottleId === b.id ? "bg-violet-500/15 text-violet-100 ring-violet-400/50" : "bg-white/[0.03] text-muted ring-white/10 hover:text-slate-200")}>
+                    className={clsx("flex items-center gap-2 rounded-xl px-3 py-2 text-xs ring-1 transition", bottleId === b.id ? "bg-accent2-500/15 text-accent2-100 ring-accent2-400/50" : "bg-white/[0.03] text-muted ring-white/10 hover:text-slate-200")}>
                     <Wine size={13} />{b.name}<span className="text-slate-500">{b.kind.replace("_", " ")}</span>
                   </button>
                 ))}
@@ -82,7 +82,7 @@ export function AddGameDialog({ open, onClose }: { open: boolean; onClose: () =>
                 {!scanning && apps?.length === 0 && <div className="px-4 py-3 text-xs text-muted">No games found in this bottle. Enter the executable below.</div>}
                 {!scanning && apps?.map((a) => (
                   <button type="button" key={a.exePath} onClick={() => { setName(a.name); setExecPath(a.windowsPath || a.exePath); }}
-                    className={clsx("flex w-full items-center gap-3 px-4 py-2 text-left text-sm hover:bg-white/[0.05]", execPath === (a.windowsPath || a.exePath) && "bg-sky-400/[0.08]")}>
+                    className={clsx("flex w-full items-center gap-3 px-4 py-2 text-left text-sm hover:bg-white/[0.05]", execPath === (a.windowsPath || a.exePath) && "bg-accent-400/[0.08]")}>
                     <span className="font-medium">{a.name}</span>
                     <span className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-slate-500" title={a.windowsPath}>{a.windowsPath}</span>
                   </button>

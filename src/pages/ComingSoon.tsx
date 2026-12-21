@@ -9,7 +9,7 @@ export function ComingSoon({ title, phase, icon, children }: { title: string; ph
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       </header>
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mx-auto mt-16 flex max-w-md flex-col items-center text-center">
-        <div className="mb-5 grid size-16 place-items-center rounded-2xl bg-white/[0.04] text-sky-300 ring-1 ring-white/10">{icon}</div>
+        <div className="mb-5 grid size-16 place-items-center rounded-2xl bg-white/[0.04] text-accent-300 ring-1 ring-white/10">{icon}</div>
         <Pill tone="info">Arrives in Phase {phase}</Pill>
         <p className="mt-4 text-sm leading-relaxed text-muted">{children}</p>
       </motion.div>

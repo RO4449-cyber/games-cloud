@@ -148,16 +148,30 @@ pub struct Ctx<'a> {
     pub data_dir: &'a Path,
     pub settings: Settings,
     pub provider: Box<dyn CloudProvider>,
-    /// Tests inject a Vault Key; the app always reads it from the OS keychain.
+    /// Tests inject a Vault Key. This field doesn't exist in app builds, which
+    /// always read the key from the OS keychain.
+    #[cfg(test)]
     pub key_override: Option<vault::Key>,
 }
 
-impl Ctx<'_> {
-    fn vault_key(&self) -> AppResult<vault::Key> {
-        match self.key_override {
-            Some(k) => Ok(k),
-            None => vault::require_key(),
+impl<'a> Ctx<'a> {
+    pub fn new(db: &'a Mutex<Connection>, data_dir: &'a Path, settings: Settings, provider: Box<dyn CloudProvider>) -> Self {
+        Ctx {
+            db,
+            data_dir,
+            settings,
+            provider,
+            #[cfg(test)]
+            key_override: None,
         }
+    }
+
+    fn vault_key(&self) -> AppResult<vault::Key> {
+        #[cfg(test)]
+        if let Some(k) = self.key_override {
+            return Ok(k);
+        }
+        vault::require_key()
     }
     fn conn(&self) -> AppResult<std::sync::MutexGuard<'_, Connection>> {
         self.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))
@@ -669,11 +683,9 @@ pub fn restore(ctx: &Ctx, snap_id: &str, include_configs: bool) -> AppResult<Res
     let meta = fetch_and_extract(ctx, &game_id, snap_id, stage.path(), &extracted)?;
     let targets = target_roots(ctx, &game_id, &meta.roots)?;
     // 2. Safety net.
-    let when = chrono::DateTime::parse_from_rfc3339(&meta.created_at)
-        .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_else(|_| meta.created_at.clone());
-    let label = format!("Before restoring {when}");
-    let safety = safety_net(ctx, &game_id, &label)?;
+    // The tag is synced in meta.json, so it carries no local time: the timeline
+    // shows the safety snapshot's own (UTC-stored) time in the viewer's zone.
+    let safety = safety_net(ctx, &game_id, "Before restore")?;
     // 3. Apply.
     let mut rep = RestoreReport { files_restored: 0, files_removed: 0, configs_skipped: 0, safety_snapshot_id: safety };
     for root in &meta.roots {
@@ -862,7 +874,7 @@ mod tests {
     fn ctx(e: &Env) -> Ctx<'_> {
         let mut s = Settings::default();
         s.backup.keep_last = 3;
-        Ctx { db: &e.db, data_dir: &e.root, settings: s, provider: Box::new(LocalProvider::new(e.root.join("vault")).unwrap()), key_override: None }
+        Ctx::new(&e.db, &e.root, s, Box::new(LocalProvider::new(e.root.join("vault")).unwrap()))
     }
 
     fn req<'a>(e: &'a Env, kind: &'a str) -> BackupRequest<'a> {
@@ -932,6 +944,24 @@ mod tests {
         assert_eq!(fs::read(e.save.join("Farm_1/Farm_1")).unwrap(), b"current");
         let rep = verify_all(&c).unwrap();
         assert_eq!((rep.checked, rep.ok, rep.failed.len()), (1, 0, 1));
+    }
+
+    #[test]
+    fn persisted_timestamps_are_utc_rfc3339() {
+        let e = env();
+        let c = ctx(&e);
+        let snap = created(backup(&c, req(&e, "manual")).unwrap());
+        let meta = load_meta(&c, &e.game_id, &snap.id).unwrap();
+        let game = crate::games::get(&c.conn().unwrap(), &e.game_id).unwrap();
+        for ts in [snap.created_at.as_str(), meta.created_at.as_str(), game.last_backup_at.as_deref().unwrap(), game.created_at.as_str()] {
+            let t = chrono::DateTime::parse_from_rfc3339(ts).unwrap_or_else(|_| panic!("not RFC 3339: {ts}"));
+            assert_eq!(t.offset().local_minus_utc(), 0, "not UTC: {ts}");
+        }
+        // Safety labels are synced, so they carry no local time.
+        fs::write(e.save.join("Farm_1/Farm_1"), b"changed").unwrap();
+        let rep = restore(&c, &snap.id, false).unwrap();
+        let safety = get_snapshot(&c.conn().unwrap(), &rep.safety_snapshot_id.unwrap()).unwrap();
+        assert_eq!(safety.tag.as_deref(), Some("Before restore"));
     }
 
     #[test]

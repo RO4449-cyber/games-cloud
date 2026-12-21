@@ -4,7 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
-  ActivityItem, BackupDone, BackupOutcome, Detection, GamePath, ManifestStatus, PathKind, RestoreReport, Snapshot,
+  ActivityItem, BackupDone, ScanReport, BackupOutcome, Detection, GamePath, ManifestStatus, PathKind, RestoreReport, Snapshot,
   StorageInfo, VaultStatus, VerifyReport,
   AppInfo, Bottle, DiscoveredApp, EnvScan, Game, GameExited, GameUpdate, NewGame, PlaySession, RunningInfo, SecretName,
   SecretStatus, Settings, SgdbGame,
@@ -57,9 +57,13 @@ export const api = {
   vaultGenerate: (replace: boolean) => call<string>("vault_generate", { replace }),
   vaultExport: () => call<string>("vault_export"),
   vaultImport: (text: string, replace: boolean) => call<VaultStatus>("vault_import", { text, replace }),
+  // Phase 3.5
+  scanLibraries: () => call<ScanReport>("scan_libraries"),
+  scanIgnoredCount: () => call<number>("scan_ignored_count"),
+  clearScanIgnores: () => call<void>("clear_scan_ignores"),
 };
 
-export type Events = { "game://started": RunningInfo; "game://exited": GameExited; "backup://done": BackupDone; "tray://sync-now": null };
+export type Events = { "game://started": RunningInfo; "game://exited": GameExited; "backup://done": BackupDone; "library://scanned": ScanReport; "library://artwork": Game; "tray://sync-now": null };
 
 /** Subscribe to a backend event. Returns an unsubscribe function. */
 export function on<K extends keyof Events>(event: K, cb: (payload: Events[K]) => void): () => void {
@@ -95,7 +99,7 @@ function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
 
 const mockBus = new EventTarget();
 const emit = (event: keyof Events, detail: unknown) => mockBus.dispatchEvent(new CustomEvent(event, { detail }));
-const LS = { settings: "gc.mock.settings", games: "gc.mock.games", secrets: "gc.mock.secrets", sessions: "gc.mock.sessions", paths: "gc.mock.paths", snaps: "gc.mock.snaps", vault: "gc.mock.vault", manifest: "gc.mock.manifest" };
+const LS = { settings: "gc.mock.settings", games: "gc.mock.games", secrets: "gc.mock.secrets", sessions: "gc.mock.sessions", paths: "gc.mock.paths", snaps: "gc.mock.snaps", vault: "gc.mock.vault", manifest: "gc.mock.manifest", ignores: "gc.mock.ignores" };
 const running = new Map<string, { info: RunningInfo; timer: number; started: number; stop?: () => void }>();
 
 function defaults(): Settings {
@@ -108,8 +112,9 @@ function defaults(): Settings {
     storage: { kind: "local", location: null, syncIntervalMinutes: 15 },
     ai: { provider: "none", model: null, ollamaUrl: "http://localhost:11434", redactSecrets: true },
     backup: { encryptionEnabled: false, keepLast: 20, verifySha256: true },
-    ui: { runInBackground: true, launchAtLogin: false, gamepadNavigation: true, reduceMotion: false },
+    ui: { runInBackground: true, launchAtLogin: false, gamepadNavigation: true, reduceMotion: false, accent: "cyan" },
     wine: { extraPrefixPaths: [], defaultBottleId: null },
+    library: { autoScanOnStartup: true },
   };
 }
 
@@ -140,9 +145,19 @@ function mockGame(g: NewGame): Game {
     id: crypto.randomUUID(), name: g.name.trim(), source: g.source, execPath: g.execPath ?? null, workingDir: null, launchArgs: "",
     env: {}, bottleId: g.bottleId ?? null, graphicsBackend: null, steamAppId: g.steamAppId ?? null, sgdbId: null,
     coverUrl: g.coverUrl ?? null, heroUrl: null, logoUrl: null, playtimeSeconds: 0, lastPlayedAt: null, lastBackupAt: null,
-    syncStatus: "offline", favorite: false, createdAt: new Date().toISOString(),
+    syncStatus: "offline", favorite: false, createdAt: new Date().toISOString(), storeId: null, installDir: null, origin: "manual",
   };
 }
+
+/** What the browser mock "finds" on disk. */
+const MOCK_STORE: { source: "steam" | "gog" | "epic"; storeId: string; name: string; installDir: string }[] = [
+  { source: "steam", storeId: "413150", name: "Stardew Valley", installDir: "~/Library/Application Support/Steam/steamapps/common/Stardew Valley" },
+  { source: "steam", storeId: "1091500", name: "Cyberpunk 2077", installDir: "D:/SteamLibrary/steamapps/common/Cyberpunk 2077" },
+  { source: "steam", storeId: "1145360", name: "Hades", installDir: "~/Library/Application Support/Steam/steamapps/common/Hades" },
+  { source: "gog", storeId: "1207664663", name: "The Witcher 3: Wild Hunt", installDir: "C:/GOG Games/The Witcher 3" },
+  { source: "epic", storeId: "Fortnite", name: "Fortnite", installDir: "C:/Program Files/Epic Games/Fortnite" },
+  { source: "epic", storeId: "Kinglet", name: "Alan Wake 2", installDir: "C:/Program Files/Epic Games/AlanWake2" },
+];
 
 async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
   await new Promise((r) => setTimeout(r, 80));
@@ -159,7 +174,10 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
     case "get_app_info":
       return { version: "0.1.0-preview", os: "browser", arch: "wasm", dataDir: "(localStorage)", dbPath: "(mock)" } as T;
     case "get_settings": {
-      const s = read<Settings | null>(LS.settings, null) ?? defaults();
+      const d = defaults();
+      const stored = read<Settings | null>(LS.settings, null);
+      // Older mock data may lack newer fields.
+      const s = stored ? { ...d, ...stored, ui: { ...d.ui, ...stored.ui }, library: { ...d.library, ...stored.library } } : d;
       write(LS.settings, s);
       return s as T;
     }
@@ -182,8 +200,43 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
       saveGame(g);
       return g as T;
     }
-    case "delete_game":
-      write(LS.games, games.filter((g) => g.id !== a.id));
+    case "delete_game": {
+      const g = games.find((x) => x.id === a.id);
+      if (g?.storeId) write(LS.ignores, [...read<string[]>(LS.ignores, []), `${g.source}:${g.storeId}`]);
+      write(LS.games, games.filter((x) => x.id !== a.id));
+      return undefined as T;
+    }
+    case "scan_libraries": {
+      await new Promise((r) => setTimeout(r, 900));
+      const ignores = read<string[]>(LS.ignores, []);
+      const norm = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const rep: ScanReport = { found: MOCK_STORE.length, added: [], matched: 0, ignored: 0, steam: 0, gog: 0, epic: 0 };
+      let lib = [...games];
+      for (const f of MOCK_STORE) {
+        rep[f.source]++;
+        if (ignores.includes(`${f.source}:${f.storeId}`)) { rep.ignored++; continue; }
+        const hit = lib.find((g) => (g.source === f.source && g.storeId === f.storeId) || (f.source === "steam" && g.steamAppId === f.storeId) || norm(g.name) === norm(f.name));
+        if (hit) {
+          rep.matched++;
+          lib = lib.map((g) => (g === hit && !g.storeId && g.source === f.source ? { ...g, storeId: f.storeId, installDir: g.installDir ?? f.installDir } : g));
+          continue;
+        }
+        const cdn = `https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/${f.storeId}`;
+        const g: Game = {
+          ...mockGame({ name: f.name, source: f.source, steamAppId: f.source === "steam" ? f.storeId : null }),
+          storeId: f.storeId, installDir: f.installDir, origin: "scan",
+          ...(f.source === "steam" ? { coverUrl: `${cdn}/library_600x900.jpg`, heroUrl: `${cdn}/library_hero.jpg`, logoUrl: `${cdn}/logo.png` } : {}),
+        };
+        lib = [...lib, g];
+        rep.added.push(g);
+      }
+      write(LS.games, lib);
+      return rep as T;
+    }
+    case "scan_ignored_count":
+      return read<string[]>(LS.ignores, []).length as T;
+    case "clear_scan_ignores":
+      write(LS.ignores, []);
       return undefined as T;
     case "set_game_favorite": {
       const g = { ...find(a.id), favorite: !!a.favorite };
@@ -329,7 +382,7 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
     case "restore_snapshot": {
       await new Promise((r) => setTimeout(r, 700));
       const s = read<Snapshot[]>(LS.snaps, []).find((x) => x.id === a.id)!;
-      const safety = mockSnapshot(find(s.gameId), "safety", "Before restoring " + new Date(s.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
+      const safety = mockSnapshot(find(s.gameId), "safety", "Before restore");
       write(LS.snaps, [safety, ...read<Snapshot[]>(LS.snaps, [])]);
       return { filesRestored: s.fileCount - (a.includeConfigs ? 0 : 1), filesRemoved: 0, configsSkipped: a.includeConfigs ? 0 : 1, safetySnapshotId: safety.id } satisfies RestoreReport as T;
     }

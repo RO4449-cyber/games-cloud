@@ -4,10 +4,8 @@ import { Clock, Play, Square, Star } from "lucide-react";
 import { formatPlaytime, timeAgo, useApp } from "../lib/store";
 import type { Game } from "../lib/types";
 import { Cover } from "./Artwork";
-import { SyncBadge } from "./SyncBadge";
+import { PlatformBadge, SyncBadge } from "./SyncBadge";
 import { Pill } from "./ui";
-
-export const SOURCE_LABEL = { local: "Local", steam: "Steam", gog: "GOG", wine: "Wine" } as const;
 
 export function GameCard({ game, index }: { game: Game; index: number }) {
   const { toggleFavorite, openGame, launch, stop } = useApp();
@@ -20,7 +18,8 @@ export function GameCard({ game, index }: { game: Game; index: number }) {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: 0.25, delay: Math.min(index * 0.03, 0.3) }}
-      whileHover={{ y: -4 }}
+      whileHover={{ y: -6, scale: 1.015, transition: { type: "spring", stiffness: 380, damping: 24 } }}
+      whileTap={{ scale: 0.985 }}
       tabIndex={0}
       role="button"
       aria-label={`Open ${game.name}`}
@@ -28,13 +27,16 @@ export function GameCard({ game, index }: { game: Game; index: number }) {
       onClick={() => openGame(game.id)}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && openGame(game.id)}
       className={clsx(
-        "group relative cursor-pointer overflow-hidden rounded-2xl bg-surface ring-1 transition-shadow hover:shadow-2xl hover:shadow-black/50 focus:ring-2 focus:ring-sky-400/70",
-        running ? "ring-emerald-400/50" : "ring-line hover:ring-white/15",
+        "group relative cursor-pointer overflow-hidden rounded-2xl bg-surface ring-1 transition-[box-shadow,--tw-ring-color] duration-300 focus:outline-none focus-visible:glow-accent",
+        running
+          ? "ring-emerald-400/60 shadow-[0_0_0_1px_rgb(52_211_153/0.35),0_14px_44px_-10px_rgb(52_211_153/0.55)]"
+          : "ring-line hover:glow-accent hover:shadow-2xl",
       )}
     >
       <div className="relative aspect-[3/4] overflow-hidden">
         <Cover game={game} className="size-full object-cover transition-transform duration-500 group-hover:scale-105" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/[0.14] via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
         <div className="absolute left-3 top-3">
           {running ? <Pill tone="good"><span className="size-1.5 animate-pulse rounded-full bg-emerald-300" />Playing</Pill> : <SyncBadge status={game.syncStatus} />}
         </div>
@@ -51,7 +53,7 @@ export function GameCard({ game, index }: { game: Game; index: number }) {
               <Square size={12} fill="currentColor" /> Stop
             </button>
           ) : (
-            <button onClick={(e) => { e.stopPropagation(); launch(game.id); }} className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-white text-sm font-semibold text-slate-950 hover:bg-sky-100">
+            <button onClick={(e) => { e.stopPropagation(); launch(game.id); }} className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-white text-sm font-semibold text-slate-950 hover:bg-accent-100">
               <Play size={14} fill="currentColor" /> Play
             </button>
           )}
@@ -60,7 +62,7 @@ export function GameCard({ game, index }: { game: Game; index: number }) {
       <div className="space-y-1 px-3.5 py-3">
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1 truncate text-sm font-medium">{game.name}</div>
-          <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{SOURCE_LABEL[game.source]}</span>
+          <PlatformBadge source={game.source} />
         </div>
         <div className="flex items-center gap-3 text-[11px] text-muted">
           <span className="flex items-center gap-1"><Clock size={11} />{formatPlaytime(game.playtimeSeconds)}</span>

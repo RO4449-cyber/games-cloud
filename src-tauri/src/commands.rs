@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use rusqlite::params;
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::error::{AppError, AppResult};
@@ -92,7 +92,12 @@ pub fn update_game(state: State<AppState>, id: String, update: GameUpdate) -> Ap
 #[tauri::command]
 pub fn delete_game(state: State<AppState>, id: String) -> AppResult<()> {
     let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
-    games::delete(&conn, &id)
+    games::delete(&conn, &id)?;
+    // Artwork copied from the Steam cache belongs to this game only.
+    if !id.is_empty() && !id.contains(['/', '\\', '.']) {
+        let _ = std::fs::remove_dir_all(state.data_dir.join("artwork").join(&id));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -228,6 +233,12 @@ pub async fn sgdb_auto(state: State<'_, AppState>, game_id: String) -> AppResult
         let conn = lock(&state)?;
         games::get(&conn, &game_id)?
     };
+    let Some((sgdb_id, art)) = sgdb_lookup(&client, &game).await? else { return Ok(None) };
+    let conn = lock(&state)?;
+    Ok(Some(games::set_artwork(&conn, &game_id, Some(sgdb_id), art.cover, art.hero, art.logo)?))
+}
+
+async fn sgdb_lookup(client: &metadata::Client, game: &Game) -> AppResult<Option<(i64, metadata::Artwork)>> {
     let mut hit = None;
     if let Some(app_id) = &game.steam_app_id {
         hit = client.by_steam_id(app_id).await?;
@@ -237,12 +248,91 @@ pub async fn sgdb_auto(state: State<'_, AppState>, game_id: String) -> AppResult
     }
     let Some(hit) = hit else { return Ok(None) };
     let art = client.artwork(hit.id).await?;
-    let conn = lock(&state)?;
-    Ok(Some(games::set_artwork(&conn, &game_id, Some(hit.id), art.cover, art.hero, art.logo)?))
+    Ok(Some((hit.id, art)))
+}
+
+// ------------------------------------------------------------------ store library scan (Phase 3.5)
+
+static SCANNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Scan Steam / GOG / Epic, merge new games, and give them artwork. Without a
+/// SteamGridDB key, Steam games use Steam's local library cache (or its CDN).
+/// With a key, artwork is fetched in the background and `library://artwork`
+/// is emitted per game.
+pub async fn run_library_scan(app: AppHandle) -> AppResult<stores::ScanReport> {
+    use std::sync::atomic::Ordering;
+    if SCANNING.swap(true, Ordering::SeqCst) {
+        return Err(AppError::Msg("A library scan is already running".into()));
+    }
+    let result = blocking(app.clone(), |state| {
+        let roots = stores::default_roots();
+        let found = stores::scan_all(&roots);
+        let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+        let mut rep = stores::import(&conn, &found)?;
+        let has_key = crate::secrets::has("steamgriddb_api_key");
+        for g in rep.added.iter_mut() {
+            if g.source != "steam" || has_key {
+                continue;
+            }
+            let id = g.store_id.clone().unwrap_or_default();
+            let local = found.iter().find(|f| f.source == "steam" && f.store_id == id).map(|f| f.art.clone()).unwrap_or_default();
+            let (c, h, l) = stores::stash_art(&state.data_dir, &g.id, &local);
+            let (cdn_c, cdn_h, cdn_l) = stores::steam_cdn_art(&id);
+            *g = games::set_artwork(&conn, &g.id, None, c.or(Some(cdn_c)), h.or(Some(cdn_h)), l.or(Some(cdn_l)))?;
+        }
+        Ok((rep, has_key, found))
+    })
+    .await;
+    SCANNING.store(false, Ordering::SeqCst);
+    let (rep, has_key, found) = result?;
+
+    if has_key && !rep.added.is_empty() {
+        let added = rep.added.clone();
+        tauri::async_runtime::spawn(async move {
+            let Ok(client) = metadata::Client::from_keychain() else { return };
+            let state = app.state::<AppState>();
+            for g in added {
+                let art = match sgdb_lookup(&client, &g).await {
+                    Ok(Some((sid, a))) => Some((Some(sid), a.cover, a.hero, a.logo)),
+                    _ if g.source == "steam" => {
+                        // No SteamGridDB match: fall back to Steam's own artwork.
+                        let id = g.store_id.clone().unwrap_or_default();
+                        let local = found.iter().find(|f| f.store_id == id).map(|f| f.art.clone()).unwrap_or_default();
+                        let (c, h, l) = stores::stash_art(&state.data_dir, &g.id, &local);
+                        let (cc, ch, cl) = stores::steam_cdn_art(&id);
+                        Some((None, c.or(Some(cc)), h.or(Some(ch)), l.or(Some(cl))))
+                    }
+                    _ => None,
+                };
+                let Some((sid, c, h, l)) = art else { continue };
+                let updated = state.db.lock().ok().and_then(|conn| games::set_artwork(&conn, &g.id, sid, c, h, l).ok());
+                if let Some(u) = updated {
+                    let _ = app.emit("library://artwork", u);
+                }
+            }
+        });
+    }
+    Ok(rep)
+}
+
+#[tauri::command]
+pub async fn scan_libraries(app: AppHandle) -> AppResult<stores::ScanReport> {
+    run_library_scan(app).await
+}
+
+#[tauri::command]
+pub fn scan_ignored_count(state: State<AppState>) -> AppResult<i64> {
+    stores::ignored_count(&*lock(&state)?)
+}
+
+#[tauri::command]
+pub fn clear_scan_ignores(state: State<AppState>) -> AppResult<()> {
+    stores::clear_ignored(&*lock(&state)?)
 }
 
 // ------------------------------------------------------------------ saves & backups (Phase 3)
 
+use crate::stores;
 use crate::backup::{self, ActivityItem, BackupOutcome, BackupRequest, RestoreReport, Snapshot, VerifyReport};
 use crate::ludusavi::{self, Detection, ManifestStatus};
 use crate::savepaths::{self, GamePath};
@@ -255,7 +345,7 @@ pub fn backup_ctx(state: &AppState) -> AppResult<backup::Ctx<'_>> {
         settings::load(&conn)?
     };
     let provider = crate::storage::from_settings(&settings, &state.data_dir)?;
-    Ok(backup::Ctx { db: &state.db, data_dir: &state.data_dir, settings, provider, key_override: None })
+    Ok(backup::Ctx::new(&state.db, &state.data_dir, settings, provider))
 }
 
 /// Run blocking backup work off the async runtime with access to AppState.

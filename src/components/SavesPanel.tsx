@@ -78,7 +78,7 @@ export function SavesPanel({ game }: { game: Game }) {
         </div>
         {paths.length === 0 && (
           <div className="px-5 py-6 text-center text-xs text-muted">
-            No locations yet. <button className="text-sky-300 hover:underline" onClick={() => setDetect(true)}>Detect them with the Ludusavi database</button> or add a folder.
+            No locations yet. <button className="text-accent-300 hover:underline" onClick={() => setDetect(true)}>Detect them with the Ludusavi database</button> or add a folder.
           </div>
         )}
         {[...saves, ...configs].map((p) => (
@@ -179,7 +179,7 @@ function TimelineItem({ snap, latest, onRestore, onChanged }: { snap: Snapshot; 
   return (
     <motion.div layout initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} className="relative">
       <span className={clsx("absolute -left-[22px] top-5 size-2.5 rounded-full ring-4 ring-base",
-        snap.kind === "safety" ? "bg-amber-300" : latest ? "bg-gradient-to-br from-sky-300 to-violet-400" : "bg-slate-500")} />
+        snap.kind === "safety" ? "bg-amber-300" : latest ? "bg-gradient-to-br from-accent-300 to-accent2-400" : "bg-slate-500")} />
       <div className="group flex items-center gap-4 rounded-2xl bg-surface px-5 py-3.5 ring-1 ring-line transition hover:ring-white/15">
         <div className="min-w-0 flex-1">
           {editing ? (
@@ -194,7 +194,7 @@ function TimelineItem({ snap, latest, onRestore, onChanged }: { snap: Snapshot; 
               {latest && <Pill tone="info">Latest</Pill>}
               {snap.kind === "safety" && <Pill tone="warn">Safety</Pill>}
               {snap.tag && snap.kind !== "safety" && <Pill>Kept</Pill>}
-              {snap.encrypted && <Lock size={12} className="text-violet-300" aria-label="Encrypted" />}
+              {snap.encrypted && <Lock size={12} className="text-accent2-300" aria-label="Encrypted" />}
             </div>
           )}
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted">
@@ -324,7 +324,7 @@ function DetectModal({ open, onClose, game, existing, onAdded }: { open: boolean
               const already = existing.some((e) => e.path === s.path);
               return (
                 <label key={s.path + s.kind} className={clsx("flex items-center gap-3 rounded-xl px-3 py-2.5", already ? "opacity-50" : "cursor-pointer hover:bg-white/[0.04]")}>
-                  <input type="checkbox" className="size-4 accent-sky-400" disabled={already} checked={picked.has(s.path)}
+                  <input type="checkbox" className="size-4 accent-accent-400" disabled={already} checked={picked.has(s.path)}
                     onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(s.path); else n.delete(s.path); setPicked(n); }} />
                   <Pill tone={s.kind === "save" ? "info" : "neutral"}>{s.kind === "save" ? "Save" : "Config"}</Pill>
                   <span className={clsx("min-w-0 flex-1 truncate font-mono text-xs", !s.exists && "text-slate-500")} title={`${s.path}\n${s.template}`}>{s.path}</span>

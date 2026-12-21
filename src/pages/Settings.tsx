@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Bot, Cloud, Copy, Cpu, Eye, FileCheck, FolderSearch, Gamepad2, HardDrive, KeyRound, Laptop, Link2, Loader2, Lock, MonitorSmartphone,
+  Bot, Cloud, Copy, Cpu, Eye, EyeOff, FileCheck, Palette, ScanSearch, FolderSearch, Gamepad2, HardDrive, KeyRound, Laptop, Link2, Loader2, Lock, MonitorSmartphone,
   Power, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Wine,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -10,7 +10,7 @@ import { Modal } from "../components/Modal";
 import { Button, Card, Input, Pill, Row, Segmented, Toggle } from "../components/ui";
 import { api } from "../lib/api";
 import { useApp } from "../lib/store";
-import type { AiProvider, Bottle, EnvScan, ManifestStatus, StorageInfo, VaultStatus, VerifyReport, SecretName, SecretStatus, StorageKind } from "../lib/types";
+import type { Accent, AiProvider, Bottle, EnvScan, ManifestStatus, StorageInfo, VaultStatus, VerifyReport, SecretName, SecretStatus, StorageKind } from "../lib/types";
 
 type Tab = "account" | "pairs" | "wine" | "backups" | "ai" | "ui";
 
@@ -40,7 +40,7 @@ export function SettingsPage() {
             <button key={t.id} onClick={() => setTab(t.id)}
               className={clsx("relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-sm transition-colors", tab === t.id ? "text-slate-50" : "text-muted hover:text-slate-200")}>
               {tab === t.id && <motion.span layoutId="settings-tab" className="absolute inset-0 rounded-xl bg-white/[0.07] ring-1 ring-white/10" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
-              <span className={clsx("relative", tab === t.id && "text-sky-300")}>{t.icon}</span>
+              <span className={clsx("relative", tab === t.id && "text-accent-300")}>{t.icon}</span>
               <span className="relative">{t.label}</span>
             </button>
           ))}
@@ -170,7 +170,7 @@ function WineTab() {
         {bottles.length === 0 && <div className="px-5 py-4 text-xs text-muted">No bottles saved yet — run a scan.</div>}
         {bottles.map((b) => (
           <div key={b.id} className="flex items-center gap-4 px-5 py-3.5">
-            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-violet-500/10 text-violet-300"><Wine size={16} /></div>
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent2-500/10 text-accent2-300"><Wine size={16} /></div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 text-sm font-medium">{b.name}<Pill>{KIND[b.kind]}</Pill>
                 {!b.exists ? <Pill tone="bad">Missing</Pill> : b.runner ? <Pill tone="good">Runner found</Pill> : <Pill tone="warn">No runner</Pill>}
@@ -178,7 +178,7 @@ function WineTab() {
               <div className="mt-0.5 truncate text-[11px] text-slate-500" title={b.runner ?? b.path}>{b.path}</div>
             </div>
             <select aria-label={`Default graphics backend for ${b.name}`} value={b.graphicsBackend ?? ""} onChange={(e) => setBackend(b.id, e.target.value)}
-              className="h-8 rounded-lg bg-black/30 px-2 text-xs ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-sky-400/60">
+              className="h-8 rounded-lg bg-black/30 px-2 text-xs ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent-400/60">
               <option value="">Wine default</option>
               {BACKENDS.filter((x) => x.value).map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
             </select>
@@ -235,7 +235,7 @@ export function ScanResults({ scan }: { scan: EnvScan }) {
       {empty && <p className="text-xs text-muted">Nothing found. You can add prefixes or game paths manually.</p>}
       {scan.bottles.map((b) => (
         <div key={b.path} className="flex items-center gap-3 text-sm">
-          <Wine size={15} className="text-violet-300" />
+          <Wine size={15} className="text-accent2-300" />
           <span className="font-medium">{b.name}</span>
           <Pill>{KIND[b.kind]}</Pill>
           <span className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-500" title={b.path}>{b.path}</span>
@@ -243,7 +243,7 @@ export function ScanResults({ scan }: { scan: EnvScan }) {
       ))}
       {[...scan.gameDirs, ...scan.saveRoots].map((d) => (
         <div key={d.path} className="flex items-center gap-3 text-sm">
-          <HardDrive size={15} className="text-sky-300" />
+          <HardDrive size={15} className="text-accent-300" />
           <span className="font-medium">{d.label}</span>
           <span className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-500" title={d.path}>{d.path}</span>
         </div>
@@ -405,6 +405,50 @@ function AiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
   );
 }
 
+const ACCENTS: { value: Accent; label: string; from: string; to: string }[] = [
+  { value: "cyan", label: "Cyan", from: "#22d3ee", to: "#8b5cf6" },
+  { value: "indigo", label: "Indigo", from: "#818cf8", to: "#d946ef" },
+  { value: "emerald", label: "Emerald", from: "#34d399", to: "#0ea5e9" },
+  { value: "amber", label: "Amber", from: "#fbbf24", to: "#f43f5e" },
+  { value: "rose", label: "Rose", from: "#fb7185", to: "#a855f7" },
+];
+
+function AccentPicker({ value, onChange }: { value: Accent; onChange: (v: Accent) => void }) {
+  return (
+    <div className="flex items-center gap-2" role="radiogroup" aria-label="Accent color">
+      {ACCENTS.map((a) => (
+        <button
+          key={a.value}
+          type="button"
+          role="radio"
+          aria-checked={value === a.value}
+          aria-label={a.label}
+          title={a.label}
+          onClick={() => onChange(a.value)}
+          className="relative grid size-8 place-items-center rounded-full transition-transform hover:scale-110"
+        >
+          {value === a.value && (
+            <motion.span layoutId="accent-ring" className="absolute -inset-1 rounded-full ring-2 ring-white/80" transition={{ type: "spring", stiffness: 500, damping: 32 }} />
+          )}
+          <span className="size-7 rounded-full shadow-lg" style={{ background: `linear-gradient(135deg, ${a.from}, ${a.to})`, boxShadow: value === a.value ? `0 0 16px ${a.from}99` : undefined }} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function IgnoredGamesRow() {
+  const toast = useApp((x) => x.toast);
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => { api.scanIgnoredCount().then(setN).catch(() => setN(0)); }, []);
+  if (!n) return null;
+  return (
+    <Row icon={<EyeOff size={17} />} title="Removed store games" desc={`${n} game${n === 1 ? "" : "s"} you removed won't be re-added by scans.`}>
+      <Button size="sm" onClick={async () => { await api.clearScanIgnores(); setN(0); toast("Removed games will come back on the next scan", "good"); }}>Allow again</Button>
+    </Row>
+  );
+}
+
 function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => void }) {
   const { settings: s, saveSettings } = useApp();
   if (!s) return null;
@@ -418,15 +462,26 @@ function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
           <Toggle checked={s.ui.launchAtLogin} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, launchAtLogin: v } }))} />
         </Row>
       </Section>
-      <Section title="Library">
-        <Row icon={<Sparkles size={17} />} title="SteamGridDB API key" desc="Fetches cover art, heroes and logos automatically.">
-          <SecretField name="steamgriddb_api_key" status={secrets} onSaved={onSecret} placeholder="Paste API key" />
-        </Row>
-        <Row icon={<Gamepad2 size={17} />} title="Gamepad navigation" desc="Navigate and launch with an Xbox or PlayStation controller.">
-          <Toggle checked={s.ui.gamepadNavigation} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, gamepadNavigation: v } }))} />
+      <Section title="Appearance">
+        <Row icon={<Palette size={17} />} title="Accent color" desc="Highlights, glows and buttons across the app.">
+          <AccentPicker value={s.ui.accent} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, accent: v } }))} />
         </Row>
         <Row title="Reduce motion" desc="Tone down animations.">
           <Toggle checked={s.ui.reduceMotion} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, reduceMotion: v } }))} />
+        </Row>
+      </Section>
+      <Section title="Library">
+        <Row icon={<ScanSearch size={17} />} title="Scan store libraries on startup" desc="Adds newly installed Steam, GOG and Epic games automatically. Your edits to existing games are kept.">
+          <Toggle checked={s.library.autoScanOnStartup} onChange={(v) => saveSettings((x) => ({ ...x, library: { ...x.library, autoScanOnStartup: v } }))} />
+        </Row>
+        <IgnoredGamesRow />
+        <Row icon={<Sparkles size={17} />} title="SteamGridDB API key" desc="Fetches cover art, heroes and logos automatically. Without it, Steam games use Steam's own artwork.">
+          <SecretField name="steamgriddb_api_key" status={secrets} onSaved={onSecret} placeholder="Paste API key" />
+        </Row>
+      </Section>
+      <Section title="Controller">
+        <Row icon={<Gamepad2 size={17} />} title="Gamepad navigation" desc="Navigate and launch with an Xbox or PlayStation controller.">
+          <Toggle checked={s.ui.gamepadNavigation} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, gamepadNavigation: v } }))} />
         </Row>
       </Section>
     </>

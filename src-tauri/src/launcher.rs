@@ -132,6 +132,16 @@ fn require_exec(g: &Game) -> AppResult<String> {
 }
 
 /// Turn a game's settings into a concrete launch. `bottle` is required for Wine games.
+/// Store-launched games: watch the configured executable, else any process
+/// running from the install folder, else don't track.
+fn watch_mode(g: &Game) -> Mode {
+    match (&g.exec_path, &g.install_dir) {
+        (Some(p), _) => Mode::Watch(PathBuf::from(p)),
+        (None, Some(dir)) if Path::new(dir).is_dir() => Mode::Watch(PathBuf::from(dir)),
+        _ => Mode::Untracked,
+    }
+}
+
 pub fn plan(g: &Game, bottle: Option<&wine::Bottle>) -> AppResult<LaunchPlan> {
     let user_args = split_args(&g.launch_args);
     let user_cwd = g.working_dir.as_ref().map(PathBuf::from);
@@ -143,11 +153,15 @@ pub fn plan(g: &Game, bottle: Option<&wine::Bottle>) -> AppResult<LaunchPlan> {
                 .as_ref()
                 .filter(|s| s.chars().all(|c| c.is_ascii_digit()))
                 .ok_or_else(|| AppError::Msg(format!("Set a numeric Steam App ID for {}", g.name)))?;
-            let mode = match &g.exec_path {
-                Some(p) => Mode::Watch(PathBuf::from(p)),
-                None => Mode::Untracked,
-            };
-            Ok(LaunchPlan { program: PathBuf::new(), args: vec![], cwd: None, env: BTreeMap::new(), url: Some(format!("steam://rungameid/{id}")), mode })
+            Ok(LaunchPlan { program: PathBuf::new(), args: vec![], cwd: None, env: BTreeMap::new(), url: Some(format!("steam://rungameid/{id}")), mode: watch_mode(g) })
+        }
+        "epic" => {
+            let app = g
+                .store_id
+                .as_ref()
+                .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.'))
+                .ok_or_else(|| AppError::Msg(format!("{} has no Epic app id — re-scan your libraries", g.name)))?;
+            Ok(LaunchPlan { program: PathBuf::new(), args: vec![], cwd: None, env: BTreeMap::new(), url: Some(crate::stores::epic_launch_url(app)), mode: watch_mode(g) })
         }
         "wine" => {
             let b = bottle.ok_or_else(|| AppError::Msg(format!("Choose a bottle for {}", g.name)))?;
@@ -192,7 +206,8 @@ fn log_file(data_dir: &Path, game_id: &str) -> AppResult<(PathBuf, File)> {
             let _ = std::fs::remove_file(old);
         }
     }
-    let path = dir.join(format!("{}.log", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    // UTC, like every other stored timestamp (the path is saved with the session).
+    let path = dir.join(format!("{}.log", chrono::Utc::now().format("%Y%m%dT%H%M%SZ")));
     let file = File::create(&path)?;
     Ok((path, file))
 }
@@ -287,6 +302,15 @@ fn wait_child(mut child: Child, rg: &RunningGame) -> (Option<i32>, bool, bool) {
     }
 }
 
+fn within(exe: &Path, dir: &Path) -> bool {
+    if cfg!(windows) {
+        let (e, d) = (exe.to_string_lossy().to_lowercase(), dir.to_string_lossy().to_lowercase());
+        e.starts_with(d.trim_end_matches('\\')) && e.len() > d.len()
+    } else {
+        exe.starts_with(dir) && exe != dir
+    }
+}
+
 fn same_exe(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
         a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
@@ -299,6 +323,8 @@ fn same_exe(a: &Path, b: &Path) -> bool {
 fn watch_process(exe: &Path, rg: &RunningGame) -> (Option<i32>, bool, bool) {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind};
     let want = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    // A folder (install dir) or .app bundle matches any process whose executable lives inside it.
+    let inside = want.is_dir();
     let kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet);
     let mut sys = System::new_with_specifics(RefreshKind::nothing().with_processes(kind));
     let deadline = Instant::now() + WATCH_APPEAR_TIMEOUT;
@@ -306,7 +332,7 @@ fn watch_process(exe: &Path, rg: &RunningGame) -> (Option<i32>, bool, bool) {
 
     loop {
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-        let found = sys.processes().values().find(|p| p.exe().is_some_and(|e| same_exe(e, &want)));
+        let found = sys.processes().values().find(|p| p.exe().is_some_and(|e| if inside { within(e, &want) } else { same_exe(e, &want) }));
         match (found, pid) {
             (Some(p), _) => {
                 if pid.is_none() {
@@ -445,6 +471,7 @@ mod tests {
             launch_args: String::new(), env: BTreeMap::new(), bottle_id: None, graphics_backend: None, steam_app_id: None,
             sgdb_id: None, cover_url: None, hero_url: None, logo_url: None, playtime_seconds: 0, last_played_at: None,
             last_backup_at: None, sync_status: "offline".into(), favorite: false, created_at: String::new(),
+            store_id: None, install_dir: None, origin: "manual".into(),
         }
     }
 
@@ -464,6 +491,16 @@ mod tests {
         assert_eq!(p.mode, Mode::Untracked);
         g.exec_path = Some("/games/sv".into());
         assert_eq!(plan(&g, None).unwrap().mode, Mode::Watch("/games/sv".into()));
+        g.exec_path = None;
+        g.install_dir = Some(std::env::temp_dir().to_string_lossy().into_owned());
+        assert_eq!(plan(&g, None).unwrap().mode, Mode::Watch(std::env::temp_dir()));
+        g.install_dir = Some("/definitely/not/here".into());
+        assert_eq!(plan(&g, None).unwrap().mode, Mode::Untracked);
+        let mut e = game("epic");
+        e.store_id = Some("Min".into());
+        assert_eq!(plan(&e, None).unwrap().url.as_deref(), Some("com.epicgames.launcher://apps/Min?action=launch&silent=true"));
+        e.store_id = Some("x&evil=1".into());
+        assert!(plan(&e, None).is_err());
         g.steam_app_id = Some("41; rm".into());
         assert!(plan(&g, None).is_err());
     }

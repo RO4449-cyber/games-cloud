@@ -15,6 +15,9 @@ import { SetupWizard } from "./wizard/SetupWizard";
 export default function App() {
   const { ready, settings, error, init } = useApp();
   useEffect(() => { init(); }, [init]);
+  // Accent theme: CSS variables keyed off <html data-accent>, so every surface updates live.
+  const accent = settings?.ui.accent ?? "cyan";
+  useEffect(() => { document.documentElement.dataset.accent = accent; }, [accent]);
 
   if (!ready) {
     return <div className="grid h-full place-items-center"><Loader2 className="animate-spin text-muted" /></div>;
@@ -50,7 +53,14 @@ function Shell() {
       <Sidebar />
       <main className="relative min-w-0 flex-1">
         <AnimatePresence mode="wait">
-          <motion.div key={view === "game" ? `game-${gameId}` : view} className="absolute inset-0" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+          <motion.div
+            key={view === "game" ? `game-${gameId}` : view}
+            className="absolute inset-0"
+            initial={{ opacity: 0, y: 10, scale: 0.995, filter: "blur(4px)" }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+            exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          >
             {(view === "library" || view === "favorites" || view === "recent") && <Library filter={view} />}
             {view === "game" && <GameDetail />}
             {view === "settings" && <SettingsPage />}

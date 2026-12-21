@@ -49,7 +49,7 @@ export function ArtworkPicker({ game, open, onClose }: { game: Game; open: boole
           <button key={r.id} onClick={() => apply(r)} disabled={busy !== null}
             className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm hover:bg-white/[0.06] disabled:opacity-50">
             <span className="flex-1 truncate">{r.name}</span>
-            {r.verified && <BadgeCheck size={14} className="text-sky-300" aria-label="Verified" />}
+            {r.verified && <BadgeCheck size={14} className="text-accent-300" aria-label="Verified" />}
             {r.releaseYear && <span className="text-xs tabular-nums text-muted">{r.releaseYear}</span>}
             {busy === r.id && <Loader2 size={14} className="animate-spin" />}
           </button>

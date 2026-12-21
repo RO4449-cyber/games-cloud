@@ -29,7 +29,7 @@ export function Activity() {
       <div className="flex-1 space-y-6 overflow-y-auto px-8 pb-10">
         {items?.length === 0 && (
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mx-auto mt-16 flex max-w-sm flex-col items-center text-center">
-            <div className="mb-5 grid size-16 place-items-center rounded-2xl bg-white/[0.04] text-sky-300 ring-1 ring-white/10"><ActivityIcon size={28} /></div>
+            <div className="mb-5 grid size-16 place-items-center rounded-2xl bg-white/[0.04] text-accent-300 ring-1 ring-white/10"><ActivityIcon size={28} /></div>
             <p className="text-sm leading-relaxed text-muted">No backups yet. Add save locations to a game — it's backed up automatically each time you stop playing.</p>
           </motion.div>
         )}
@@ -46,7 +46,7 @@ export function Activity() {
                     <span className="text-muted"> · {it.tag ?? (it.kind === "auto" ? "auto backup" : it.kind === "safety" ? "safety backup" : "manual backup")}</span>
                   </span>
                   {it.kind === "safety" && <Pill tone="warn">Safety</Pill>}
-                  {it.encrypted && <Lock size={12} className="text-violet-300" aria-label="Encrypted" />}
+                  {it.encrypted && <Lock size={12} className="text-accent2-300" aria-label="Encrypted" />}
                   <span className="text-xs text-muted">{it.deviceName}</span>
                   <span className={clsx("w-36 text-right text-xs tabular-nums text-muted")}>{formatBytes(it.sizeBytes)} → {formatBytes(it.archiveBytes)}</span>
                   <ShieldCheck size={14} className="text-emerald-400/70" aria-label="SHA-256 recorded" />

@@ -5,3 +5,9 @@ src-tauri/gen/schemas
 .DS_Store
 *.log
 *.tsbuildinfo
+
+# Google OAuth credentials — never commit
+.env
+.env.*
+!.env.example
+client_secret*.json

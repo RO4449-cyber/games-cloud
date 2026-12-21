@@ -38,6 +38,8 @@ export function SetupWizard() {
       }
       if (firstGame.name.trim()) await addGame(firstGame);
       await saveSettings(() => ({ ...draft, onboardingComplete: true }));
+      // First run: pull in installed store games right away (later launches scan from Rust).
+      if (draft.library.autoScanOnStartup) void useApp.getState().scanLibraries(true);
     } catch (e) {
       setError(String(e));
       setFinishing(false);
@@ -56,7 +58,7 @@ export function SetupWizard() {
           {STEPS.map((label, i) => (
             <div key={label} className="flex flex-1 flex-col gap-2">
               <div className="h-1 overflow-hidden rounded-full bg-white/[0.07]">
-                <motion.div className="h-full bg-gradient-to-r from-sky-400 to-violet-500" initial={false} animate={{ width: i <= step ? "100%" : "0%" }} transition={{ duration: 0.4, ease: "easeOut" }} />
+                <motion.div className="h-full bg-gradient-to-r from-accent-400 to-accent2-500" initial={false} animate={{ width: i <= step ? "100%" : "0%" }} transition={{ duration: 0.4, ease: "easeOut" }} />
               </div>
               <span className={clsx("text-[11px] font-medium transition-colors", i === step ? "text-slate-200" : "text-slate-600")}>{label}</span>
             </div>
@@ -97,8 +99,8 @@ export function SetupWizard() {
 function Backdrop() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-clip">
-      <motion.div className="absolute -left-40 -top-40 size-[560px] rounded-full bg-sky-500/20 blur-[120px]" animate={{ x: [0, 60, 0], y: [0, 30, 0] }} transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }} />
-      <motion.div className="absolute -bottom-48 -right-40 size-[620px] rounded-full bg-violet-600/20 blur-[130px]" animate={{ x: [0, -50, 0], y: [0, -40, 0] }} transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }} />
+      <motion.div className="absolute -left-40 -top-40 size-[560px] rounded-full bg-accent-500/20 blur-[120px]" animate={{ x: [0, 60, 0], y: [0, 30, 0] }} transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }} />
+      <motion.div className="absolute -bottom-48 -right-40 size-[620px] rounded-full bg-accent2-600/20 blur-[130px]" animate={{ x: [0, -50, 0], y: [0, -40, 0] }} transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }} />
     </div>
   );
 }
@@ -116,13 +118,13 @@ function Choice({ selected, onClick, icon, title, desc, badge, disabled }: { sel
   return (
     <button onClick={onClick} disabled={disabled}
       className={clsx("flex w-full items-start gap-4 rounded-2xl p-4 text-left ring-1 transition-all disabled:cursor-not-allowed disabled:opacity-50",
-        selected ? "bg-sky-400/[0.08] ring-sky-400/50" : "bg-white/[0.03] ring-white/[0.08] hover:bg-white/[0.06]")}>
-      <div className={clsx("grid size-10 shrink-0 place-items-center rounded-xl", selected ? "bg-gradient-to-br from-sky-400 to-violet-500 text-slate-950" : "bg-white/[0.06] text-muted")}>{icon}</div>
+        selected ? "bg-accent-400/[0.08] ring-accent-400/50" : "bg-white/[0.03] ring-white/[0.08] hover:bg-white/[0.06]")}>
+      <div className={clsx("grid size-10 shrink-0 place-items-center rounded-xl", selected ? "bg-gradient-to-br from-accent-400 to-accent2-500 text-slate-950" : "bg-white/[0.06] text-muted")}>{icon}</div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-sm font-medium">{title}{badge}</div>
         <div className="mt-0.5 text-xs leading-relaxed text-muted">{desc}</div>
       </div>
-      <div className={clsx("mt-1 grid size-5 place-items-center rounded-full ring-1 transition", selected ? "bg-sky-400 text-slate-950 ring-sky-400" : "ring-white/20")}>
+      <div className={clsx("mt-1 grid size-5 place-items-center rounded-full ring-1 transition", selected ? "bg-accent-400 text-slate-950 ring-accent-400" : "ring-white/20")}>
         {selected && <Check size={12} strokeWidth={3} />}
       </div>
     </button>
@@ -136,7 +138,7 @@ function WelcomeStep({ draft, patch, onNext }: StepProps & { onNext: () => void 
     <div className="flex h-full flex-col">
       <div className="mb-6 flex items-center gap-4">
         <motion.div initial={{ rotate: -12, scale: 0.6 }} animate={{ rotate: 0, scale: 1 }} transition={{ type: "spring", stiffness: 260, damping: 16 }}
-          className="grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-sky-400 to-violet-500 shadow-xl shadow-violet-500/30">
+          className="grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-accent-400 to-accent2-500 shadow-xl shadow-accent2-500/30">
           <Cloud size={28} strokeWidth={2.4} className="text-slate-950" />
         </motion.div>
         <div>
@@ -202,7 +204,7 @@ function ScanStep({ os, scan, setScan }: { os: string; scan: EnvScan | null; set
       {!scan && (
         <div className="flex flex-col items-center py-10">
           <motion.div animate={busy ? { rotate: 360 } : { rotate: 0 }} transition={busy ? { repeat: Infinity, duration: 1.6, ease: "linear" } : {}}
-            className="mb-6 grid size-20 place-items-center rounded-3xl bg-white/[0.04] text-sky-300 ring-1 ring-white/10">
+            className="mb-6 grid size-20 place-items-center rounded-3xl bg-white/[0.04] text-accent-300 ring-1 ring-white/10">
             <ScanSearch size={34} />
           </motion.div>
           <Button variant="primary" onClick={run} disabled={busy}>{busy ? <><Loader2 size={16} className="animate-spin" />Scanning…</> : "Scan now"}</Button>
@@ -282,7 +284,7 @@ function ImportStep({ game, setGame }: { game: { name: string; source: GameSourc
       <Heading title="Add your first game" sub="Optional — pick something you'd hate to lose a save for. You can add more from the Library." />
       <div className="space-y-4 rounded-2xl bg-black/20 p-5 ring-1 ring-white/[0.08]">
         <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-white/[0.06] text-sky-300"><Plus size={18} /></div>
+          <div className="grid size-10 place-items-center rounded-xl bg-white/[0.06] text-accent-300"><Plus size={18} /></div>
           <Input value={game.name} onChange={(e) => setGame({ ...game, name: e.target.value })} placeholder="e.g. Stardew Valley" />
         </div>
         <Segmented value={game.source} onChange={(source) => setGame({ ...game, source })}

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 
-pub const SOURCES: &[&str] = &["local", "steam", "gog", "wine"];
+pub const SOURCES: &[&str] = &["local", "steam", "gog", "epic", "wine"];
 pub const BACKENDS: &[&str] = &["d3dmetal", "dxvk", "dxmt", "wined3d"];
 
 #[derive(Debug, Clone, Serialize)]
@@ -33,6 +33,9 @@ pub struct Game {
     pub sync_status: String,
     pub favorite: bool,
     pub created_at: String,
+    pub store_id: Option<String>,
+    pub install_dir: Option<String>,
+    pub origin: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -76,7 +79,7 @@ pub struct PlaySession {
 
 const COLS: &str = "id, name, source, exec_path, working_dir, launch_args, env_json, bottle_id, graphics_backend, \
                     steam_app_id, sgdb_id, cover_url, hero_url, logo_url, playtime_seconds, last_played_at, \
-                    last_backup_at, sync_status, favorite, created_at";
+                    last_backup_at, sync_status, favorite, created_at, store_id, install_dir, origin";
 
 fn from_row(r: &Row) -> rusqlite::Result<Game> {
     let env_json: String = r.get(6)?;
@@ -101,6 +104,9 @@ fn from_row(r: &Row) -> rusqlite::Result<Game> {
         sync_status: r.get(17)?,
         favorite: r.get::<_, i64>(18)? != 0,
         created_at: r.get(19)?,
+        store_id: r.get(20)?,
+        install_dir: r.get(21)?,
+        origin: r.get(22)?,
     })
 }
 
@@ -192,6 +198,12 @@ pub fn set_artwork(conn: &Connection, id: &str, sgdb_id: Option<i64>, cover: Opt
 }
 
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
+    // Remember removed store games so the library scanner doesn't re-add them.
+    conn.execute(
+        "INSERT OR IGNORE INTO scan_ignores (source, store_id)
+         SELECT source, store_id FROM games WHERE id = ?1 AND store_id IS NOT NULL",
+        [id],
+    )?;
     conn.execute("DELETE FROM games WHERE id = ?1", [id])?;
     Ok(())
 }

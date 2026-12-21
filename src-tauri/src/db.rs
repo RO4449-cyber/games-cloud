@@ -142,6 +142,55 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE snapshots ADD COLUMN provider TEXT NOT NULL DEFAULT 'local';
     CREATE UNIQUE INDEX idx_game_paths_unique ON game_paths(game_id, kind, path);
     "#,
+    // v4 — Phase 3.5: Epic source, store ids and install folders for scanned games.
+    // SQLite can't change a CHECK constraint in place, so the table is rebuilt
+    // (foreign keys are off while migrations run; see `migrate`).
+    r#"
+    CREATE TABLE games_new (
+        id                 TEXT PRIMARY KEY,
+        name               TEXT NOT NULL,
+        source             TEXT NOT NULL CHECK (source IN ('local','steam','gog','epic','wine')),
+        exec_path          TEXT,
+        working_dir        TEXT,
+        launch_args        TEXT NOT NULL DEFAULT '',
+        env_json           TEXT NOT NULL DEFAULT '{}',
+        bottle_id          TEXT REFERENCES bottles(id) ON DELETE SET NULL,
+        graphics_backend   TEXT,
+        steam_app_id       TEXT,
+        cover_url          TEXT,
+        hero_url           TEXT,
+        logo_url           TEXT,
+        playtime_seconds   INTEGER NOT NULL DEFAULT 0,
+        last_played_at     TEXT,
+        last_backup_at     TEXT,
+        sync_status        TEXT NOT NULL DEFAULT 'offline'
+                           CHECK (sync_status IN ('synced','syncing','queued','conflict','error','offline')),
+        favorite           INTEGER NOT NULL DEFAULT 0,
+        created_at         TEXT NOT NULL,
+        updated_at         TEXT NOT NULL,
+        sgdb_id            INTEGER,
+        store_id           TEXT,        -- Steam App ID, GOG product id or Epic AppName
+        install_dir        TEXT,
+        origin             TEXT NOT NULL DEFAULT 'manual' CHECK (origin IN ('manual','scan'))
+    );
+    INSERT INTO games_new (id, name, source, exec_path, working_dir, launch_args, env_json, bottle_id, graphics_backend,
+                           steam_app_id, cover_url, hero_url, logo_url, playtime_seconds, last_played_at, last_backup_at,
+                           sync_status, favorite, created_at, updated_at, sgdb_id)
+        SELECT id, name, source, exec_path, working_dir, launch_args, env_json, bottle_id, graphics_backend,
+               steam_app_id, cover_url, hero_url, logo_url, playtime_seconds, last_played_at, last_backup_at,
+               sync_status, favorite, created_at, updated_at, sgdb_id
+        FROM games;
+    DROP TABLE games;
+    ALTER TABLE games_new RENAME TO games;
+    CREATE UNIQUE INDEX idx_games_store ON games(source, store_id) WHERE store_id IS NOT NULL;
+
+    -- Store games the user removed, so a re-scan doesn't bring them back.
+    CREATE TABLE scan_ignores (
+        source    TEXT NOT NULL,
+        store_id  TEXT NOT NULL,
+        PRIMARY KEY (source, store_id)
+    );
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -157,14 +206,29 @@ pub fn open(path: &Path) -> AppResult<Connection> {
 
 pub fn migrate(conn: &mut Connection) -> AppResult<()> {
     let current: usize = conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? as usize;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", (i + 1) as i64)?;
-        tx.commit()?;
-        log::info!("applied migration v{}", i + 1);
+    if current >= MIGRATIONS.len() {
+        return Ok(());
     }
-    Ok(())
+    // Table rebuilds (v4) need foreign keys off; the setting can't change inside a
+    // transaction, so it's toggled around the whole run and checked afterwards.
+    let fk: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+    let result = (|| -> AppResult<()> {
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            let broken: i64 = tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?;
+            if broken > 0 {
+                return Err(crate::error::AppError::Msg(format!("migration v{} left {broken} broken references", i + 1)));
+            }
+            tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+            tx.commit()?;
+            log::info!("applied migration v{}", i + 1);
+        }
+        Ok(())
+    })();
+    conn.pragma_update(None, "foreign_keys", fk)?;
+    result
 }
 
 #[cfg(test)]
@@ -183,5 +247,31 @@ mod tests {
             .query_row("SELECT count(*) FROM sqlite_master WHERE type='table'", [], |r| r.get(0))
             .unwrap();
         assert!(n >= 10);
+    }
+
+    #[test]
+    fn v4_rebuild_keeps_games_and_cascades() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        // Bring the DB to v3 and add a game with a save path.
+        for (i, sql) in MIGRATIONS.iter().enumerate().take(3) {
+            conn.execute_batch(sql).unwrap();
+            conn.pragma_update(None, "user_version", (i + 1) as i64).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO games (id, name, source, created_at, updated_at, sgdb_id) VALUES ('g1', 'Hades', 'steam', 'x', 'x', 7);
+             INSERT INTO game_paths (id, game_id, kind, path, platform) VALUES ('p1', 'g1', 'save', '/s', 'macos');",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let (name, sgdb, origin): (String, i64, String) =
+            conn.query_row("SELECT name, sgdb_id, origin FROM games WHERE id = 'g1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!((name.as_str(), sgdb, origin.as_str()), ("Hades", 7, "manual"));
+        let fk: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        assert_eq!(fk, 1, "foreign keys restored");
+        conn.execute("INSERT INTO games (id, name, source, created_at, updated_at) VALUES ('g2', 'Fortnite', 'epic', 'x', 'x')", []).unwrap();
+        conn.execute("DELETE FROM games WHERE id = 'g1'", []).unwrap();
+        let paths: i64 = conn.query_row("SELECT count(*) FROM game_paths", [], |r| r.get(0)).unwrap();
+        assert_eq!(paths, 0, "ON DELETE CASCADE still points at the rebuilt table");
     }
 }

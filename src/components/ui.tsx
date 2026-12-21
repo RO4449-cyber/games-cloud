@@ -14,7 +14,7 @@ export function Button({
         size === "sm" && "h-8 px-3 text-xs",
         size === "md" && "h-10 px-4 text-sm",
         size === "lg" && "h-12 px-6 text-[15px]",
-        variant === "primary" && "bg-gradient-to-r from-sky-400 to-violet-500 text-slate-950 shadow-lg shadow-violet-500/20 hover:brightness-110",
+        variant === "primary" && "bg-gradient-to-r from-accent-400 to-accent2-500 text-slate-950 shadow-lg shadow-accent2-500/20 hover:brightness-110",
         variant === "secondary" && "bg-white/[0.06] text-slate-100 ring-1 ring-white/10 hover:bg-white/[0.1]",
         variant === "ghost" && "text-muted hover:bg-white/[0.06] hover:text-slate-100",
         variant === "danger" && "bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30 hover:bg-rose-500/25",
@@ -38,7 +38,7 @@ export function Toggle({ checked, onChange, disabled, label }: { checked: boolea
       onClick={() => onChange(!checked)}
       className={clsx(
         "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-40",
-        checked ? "bg-gradient-to-r from-sky-400 to-violet-500" : "bg-white/10",
+        checked ? "bg-gradient-to-r from-accent-400 to-accent2-500" : "bg-white/10",
       )}
     >
       <motion.span
@@ -54,7 +54,7 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
   return (
     <input
       className={clsx(
-        "h-10 rounded-xl bg-black/30 px-3 text-sm text-slate-100 ring-1 ring-white/10 placeholder:text-slate-500 transition focus:outline-none focus:ring-2 focus:ring-sky-400/60",
+        "h-10 rounded-xl bg-black/30 px-3 text-sm text-slate-100 ring-1 ring-white/10 placeholder:text-slate-500 transition focus:outline-none focus:ring-2 focus:ring-accent-400/60",
         // Full width unless the caller sets its own width (clsx doesn't resolve Tailwind conflicts).
         /(^|\s)w-/.test(className ?? "") ? "shrink-0" : "w-full",
         className,
@@ -90,7 +90,7 @@ export function Pill({ children, tone = "neutral" }: { children: ReactNode; tone
         tone === "good" && "bg-emerald-400/10 text-emerald-300 ring-emerald-400/25",
         tone === "warn" && "bg-amber-400/10 text-amber-300 ring-amber-400/25",
         tone === "bad" && "bg-rose-400/10 text-rose-300 ring-rose-400/25",
-        tone === "info" && "bg-sky-400/10 text-sky-300 ring-sky-400/25",
+        tone === "info" && "bg-accent-400/10 text-accent-300 ring-accent-400/25",
       )}
     >
       {children}
@@ -112,7 +112,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
           className={clsx("relative rounded-lg px-3 py-1.5 text-xs font-medium transition-colors", value === o.value ? "text-slate-950" : "text-muted hover:text-slate-100")}
         >
           {value === o.value && (
-            <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-lg bg-gradient-to-r from-sky-300 to-violet-400" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
+            <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-lg bg-gradient-to-r from-accent-300 to-accent2-400" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
           )}
           <span className="relative">{o.label}</span>
         </button>

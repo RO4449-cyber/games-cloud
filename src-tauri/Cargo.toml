@@ -10,7 +10,7 @@ name = "games_cloud_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 aes-gcm = { version = "0.10.3", features = ["stream"] }
@@ -32,7 +32,7 @@ serde_yaml = "0.9.34"
 sha2 = "0.10.9"
 sysinfo = "0.36.1"
 tar = "0.4.47"
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -50,3 +50,6 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
