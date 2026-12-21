@@ -1,0 +1,434 @@
+import clsx from "clsx";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Bot, Cloud, Copy, Cpu, Eye, FileCheck, FolderSearch, Gamepad2, HardDrive, KeyRound, Laptop, Link2, Loader2, Lock, MonitorSmartphone,
+  Power, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Wine,
+} from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { BACKENDS, PathInput } from "../components/LaunchSettings";
+import { Modal } from "../components/Modal";
+import { Button, Card, Input, Pill, Row, Segmented, Toggle } from "../components/ui";
+import { api } from "../lib/api";
+import { useApp } from "../lib/store";
+import type { AiProvider, Bottle, EnvScan, ManifestStatus, StorageInfo, VaultStatus, VerifyReport, SecretName, SecretStatus, StorageKind } from "../lib/types";
+
+type Tab = "account" | "pairs" | "wine" | "backups" | "ai" | "ui";
+
+const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
+  { id: "account", label: "Account & Cloud", icon: <Cloud size={16} /> },
+  { id: "pairs", label: "Sync Pairs", icon: <Link2 size={16} /> },
+  { id: "wine", label: "Wine & Paths", icon: <Wine size={16} /> },
+  { id: "backups", label: "Backups & Security", icon: <ShieldCheck size={16} /> },
+  { id: "ai", label: "AI Doctor", icon: <Bot size={16} /> },
+  { id: "ui", label: "UI & Controller", icon: <Gamepad2 size={16} /> },
+];
+
+export function SettingsPage() {
+  const [tab, setTab] = useState<Tab>("account");
+  const [secrets, setSecrets] = useState<SecretStatus>({});
+  const refreshSecrets = () => api.secretStatus().then(setSecrets).catch(() => {});
+  useEffect(() => { refreshSecrets(); }, []);
+
+  return (
+    <div className="flex h-full flex-col">
+      <header data-tauri-drag-region className="px-8 pb-5 pt-10">
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+      </header>
+      <div className="flex min-h-0 flex-1 gap-8 px-8">
+        <nav className="w-52 shrink-0 space-y-0.5">
+          {TABS.map((t) => (
+            <button key={t.id} onClick={() => setTab(t.id)}
+              className={clsx("relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-sm transition-colors", tab === t.id ? "text-slate-50" : "text-muted hover:text-slate-200")}>
+              {tab === t.id && <motion.span layoutId="settings-tab" className="absolute inset-0 rounded-xl bg-white/[0.07] ring-1 ring-white/10" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+              <span className={clsx("relative", tab === t.id && "text-sky-300")}>{t.icon}</span>
+              <span className="relative">{t.label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="min-w-0 flex-1 overflow-y-auto pb-10 pr-1">
+          <AnimatePresence mode="wait">
+            <motion.div key={tab} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: 0.16 }} className="max-w-2xl space-y-6">
+              {tab === "account" && <AccountTab />}
+              {tab === "pairs" && <PairsTab />}
+              {tab === "wine" && <WineTab />}
+              {tab === "backups" && <BackupsTab />}
+              {tab === "ai" && <AiTab secrets={secrets} onSecret={refreshSecrets} />}
+              {tab === "ui" && <UiTab secrets={secrets} onSecret={refreshSecrets} />}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="px-1 text-xs font-medium uppercase tracking-wider text-slate-500">{title}</h2>
+      <Card>{children}</Card>
+    </section>
+  );
+}
+
+const soon = (phase: number) => <Pill tone="info">Phase {phase}</Pill>;
+
+// ------------------------------------------------------------------ tabs
+
+function AccountTab() {
+  const { settings: s, saveSettings } = useApp();
+  if (!s) return null;
+  const storageOpts: { value: StorageKind; label: string }[] = [
+    { value: "drive_app_data", label: "Drive (hidden)" }, { value: "drive_folder", label: "Drive folder" }, { value: "local", label: "Local / NAS" },
+  ];
+  return (
+    <>
+      <Section title="Account">
+        <Row icon={<Cloud size={17} />} title="Google account" desc={s.accountMode === "google" ? s.googleEmail ?? "Signed in" : "Not signed in — saves stay on this device or your NAS."}>
+          <div className="flex items-center gap-2">{soon(4)}<Button size="sm" disabled>Sign in with Google</Button></div>
+        </Row>
+        <Row icon={<Laptop size={17} />} title="Device name" desc="Shown in the Save Timeline and Sync Pairs.">
+          <Input className="w-56" value={s.deviceName} onChange={(e) => saveSettings((x) => ({ ...x, deviceName: e.target.value }))} />
+        </Row>
+      </Section>
+      <Section title="Storage">
+        <Row icon={<HardDrive size={17} />} title="Where snapshots live" desc="Hidden appDataFolder keeps your Drive clean. Changeable anytime.">
+          <Segmented value={s.storage.kind} options={storageOpts} onChange={(kind) => saveSettings((x) => ({ ...x, storage: { ...x.storage, kind } }))} />
+        </Row>
+        {s.storage.kind !== "drive_app_data" && (
+          <Row title={s.storage.kind === "local" ? "Folder path" : "Drive folder name"} desc={s.storage.kind === "local" ? "Leave empty to use the app data folder." : undefined}>
+            <Input className="w-72" value={s.storage.location ?? ""} placeholder={s.storage.kind === "local" ? "/Volumes/NAS/GamesCloud" : "Games Cloud Saves"}
+              onChange={(e) => saveSettings((x) => ({ ...x, storage: { ...x.storage, location: e.target.value || null } }))} />
+          </Row>
+        )}
+        <Row icon={<RefreshCw size={17} />} title="Sync frequency" desc="Background sync interval. Saves also sync when a game exits.">
+          <Segmented value={String(s.storage.syncIntervalMinutes)} onChange={(v) => saveSettings((x) => ({ ...x, storage: { ...x.storage, syncIntervalMinutes: Number(v) } }))}
+            options={[{ value: "5", label: "5m" }, { value: "15", label: "15m" }, { value: "60", label: "1h" }, { value: "0", label: "On exit only" }]} />
+        </Row>
+      </Section>
+      <AboutSection />
+    </>
+  );
+}
+
+function AboutSection() {
+  const { info, saveSettings } = useApp();
+  return (
+    <Section title="About">
+      <Row icon={<Sparkles size={17} />} title={`Games Cloud ${info?.version ?? ""}`} desc={<span className="select-text break-all">Data: {info?.dataDir}</span>} />
+      <Row icon={<RotateCcw size={17} />} title="Setup wizard" desc="Walk through first-run setup again. Your library is kept.">
+        <Button size="sm" onClick={() => saveSettings((x) => ({ ...x, onboardingComplete: false }))}>Run again</Button>
+      </Row>
+    </Section>
+  );
+}
+
+function PairsTab() {
+  const s = useApp((x) => x.settings);
+  return (
+    <>
+      <Section title="This device">
+        <Row icon={<MonitorSmartphone size={17} />} title={s?.deviceName ?? ""} desc={<span className="font-mono text-[11px]">{s?.deviceId}</span>}>
+          <Pill tone="good">This device</Pill>
+        </Row>
+      </Section>
+      <Section title="Paired devices">
+        <Row icon={<Link2 size={17} />} title="No paired devices" desc="Link a Mac and a Windows PC to cross-save games like Stardew Valley, with Wine bottle path mapping and dry-run preview.">
+          <div className="flex items-center gap-2">{soon(4)}<Button size="sm" disabled>Pair device</Button></div>
+        </Row>
+      </Section>
+    </>
+  );
+}
+
+function WineTab() {
+  const { settings: s, saveSettings, toast } = useApp();
+  const [scan, setScan] = useState<EnvScan | null>(null);
+  const [bottles, setBottles] = useState<Bottle[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [newPath, setNewPath] = useState("");
+  const refresh = () => api.listBottles().then(setBottles).catch(() => {});
+  useEffect(() => { refresh(); }, []);
+  if (!s) return null;
+  const run = async () => {
+    setBusy(true);
+    try { setScan(await api.scanEnvironment()); await refresh(); } catch (e) { toast(String(e), "error"); } finally { setBusy(false); }
+  };
+  const setBackend = async (id: string, backend: string) => {
+    try {
+      const b = await api.setBottleBackend(id, backend || null);
+      setBottles((all) => all.map((x) => (x.id === b.id ? b : x)));
+    } catch (e) { toast(String(e), "error"); }
+  };
+  const KIND = { crossover: "CrossOver", whisky: "Whisky", porting_kit: "Porting Kit", wine: "Wine" } as const;
+  return (
+    <>
+      <Section title="Bottles & prefixes">
+        <Row icon={<FolderSearch size={17} />} title="Scan for bottles" desc="CrossOver, Whisky, Porting Kit and ~/.wine prefixes, plus your custom prefixes below.">
+          <Button size="sm" onClick={run} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}Scan</Button>
+        </Row>
+        {bottles.length === 0 && <div className="px-5 py-4 text-xs text-muted">No bottles saved yet — run a scan.</div>}
+        {bottles.map((b) => (
+          <div key={b.id} className="flex items-center gap-4 px-5 py-3.5">
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-violet-500/10 text-violet-300"><Wine size={16} /></div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-sm font-medium">{b.name}<Pill>{KIND[b.kind]}</Pill>
+                {!b.exists ? <Pill tone="bad">Missing</Pill> : b.runner ? <Pill tone="good">Runner found</Pill> : <Pill tone="warn">No runner</Pill>}
+              </div>
+              <div className="mt-0.5 truncate text-[11px] text-slate-500" title={b.runner ?? b.path}>{b.path}</div>
+            </div>
+            <select aria-label={`Default graphics backend for ${b.name}`} value={b.graphicsBackend ?? ""} onChange={(e) => setBackend(b.id, e.target.value)}
+              className="h-8 rounded-lg bg-black/30 px-2 text-xs ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-sky-400/60">
+              <option value="">Wine default</option>
+              {BACKENDS.filter((x) => x.value).map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+            </select>
+          </div>
+        ))}
+        {scan && (scan.gameDirs.length > 0 || scan.saveRoots.length > 0) && <ScanResults scan={{ ...scan, bottles: [] }} />}
+      </Section>
+      <Section title="Custom Wine prefixes">
+        {s.wine.extraPrefixPaths.map((p) => (
+          <Row key={p} title={p}>
+            <Button size="sm" variant="ghost" onClick={() => saveSettings((x) => ({ ...x, wine: { ...x.wine, extraPrefixPaths: x.wine.extraPrefixPaths.filter((y) => y !== p) } }))}>Remove</Button>
+          </Row>
+        ))}
+        <form className="flex gap-2 px-5 py-4" onSubmit={(e) => {
+          e.preventDefault();
+          const v = newPath.trim();
+          if (v && !s.wine.extraPrefixPaths.includes(v)) saveSettings((x) => ({ ...x, wine: { ...x.wine, extraPrefixPaths: [...x.wine.extraPrefixPaths, v] } }));
+          setNewPath("");
+        }}>
+          <div className="flex-1"><PathInput directory value={newPath} onChange={setNewPath} placeholder="/path/to/prefix (contains drive_c) — then Scan" /></div>
+          <Button type="submit" disabled={!newPath.trim()}>Add</Button>
+        </form>
+      </Section>
+      <Section title="Save path database">
+        <LudusaviRow />
+      </Section>
+    </>
+  );
+}
+
+function LudusaviRow() {
+  const toast = useApp((x) => x.toast);
+  const [st, setSt] = useState<ManifestStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.ludusaviStatus().then(setSt).catch(() => {}); }, []);
+  const update = async () => {
+    setBusy(true);
+    try { const n = await api.ludusaviUpdate(); setSt(n); toast(`Ludusavi manifest ready · ${n.gameCount.toLocaleString()} games`, "good"); }
+    catch (e) { toast(String(e), "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Row icon={<Cpu size={17} />} title="Ludusavi manifest"
+      desc={st?.downloadedAt ? `${st.gameCount.toLocaleString()} games · updated ${new Date(st.downloadedAt).toLocaleDateString()}` : "Open-source database of save locations for thousands of games. Download it to auto-detect saves."}>
+      <Button size="sm" onClick={update} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{st?.downloadedAt ? "Update" : "Download"}</Button>
+    </Row>
+  );
+}
+
+export function ScanResults({ scan }: { scan: EnvScan }) {
+  const KIND = { crossover: "CrossOver", whisky: "Whisky", porting_kit: "Porting Kit", wine: "Wine" } as const;
+  const empty = !scan.bottles.length && !scan.gameDirs.length && !scan.saveRoots.length;
+  return (
+    <div className="space-y-3 px-5 py-4">
+      {empty && <p className="text-xs text-muted">Nothing found. You can add prefixes or game paths manually.</p>}
+      {scan.bottles.map((b) => (
+        <div key={b.path} className="flex items-center gap-3 text-sm">
+          <Wine size={15} className="text-violet-300" />
+          <span className="font-medium">{b.name}</span>
+          <Pill>{KIND[b.kind]}</Pill>
+          <span className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-500" title={b.path}>{b.path}</span>
+        </div>
+      ))}
+      {[...scan.gameDirs, ...scan.saveRoots].map((d) => (
+        <div key={d.path} className="flex items-center gap-3 text-sm">
+          <HardDrive size={15} className="text-sky-300" />
+          <span className="font-medium">{d.label}</span>
+          <span className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-500" title={d.path}>{d.path}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BackupsTab() {
+  const { settings: s, saveSettings, toast } = useApp();
+  const [vault, setVault] = useState<VaultStatus | null>(null);
+  const [storage, setStorage] = useState<StorageInfo | null>(null);
+  const [storageErr, setStorageErr] = useState<string | null>(null);
+  const [verify, setVerify] = useState<VerifyReport | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [keyText, setKeyText] = useState<{ text: string; fresh: boolean } | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importText, setImportText] = useState("");
+
+  const refresh = () => {
+    api.vaultStatus().then(setVault).catch(() => setVault({ hasKey: false, fingerprint: null }));
+    api.storageInfo().then((x) => { setStorage(x); setStorageErr(null); }).catch((e) => setStorageErr(String(e)));
+  };
+  useEffect(refresh, [s?.storage.kind, s?.storage.location]);
+  if (!s) return null;
+
+  const generate = async (replace: boolean) => {
+    if (replace && !confirm("Replace the Vault Key? Snapshots encrypted with the current key can no longer be restored unless you keep a copy of it.")) return;
+    try { setKeyText({ text: await api.vaultGenerate(replace), fresh: true }); refresh(); } catch (e) { toast(String(e), "error"); }
+  };
+  const setEncryption = async (on: boolean) => {
+    if (on && !vault?.hasKey) {
+      try { setKeyText({ text: await api.vaultGenerate(false), fresh: true }); refresh(); } catch (e) { toast(String(e), "error"); return; }
+    }
+    saveSettings((x) => ({ ...x, backup: { ...x.backup, encryptionEnabled: on } }));
+  };
+  const doImport = async () => {
+    try {
+      const st = await api.vaultImport(importText, !!vault?.hasKey && confirm("Replace the existing Vault Key with this one?"));
+      setVault(st); setImporting(false); setImportText(""); toast(`Vault Key imported (${st.fingerprint})`, "good");
+    } catch (e) { toast(String(e), "error"); }
+  };
+  const runVerify = async () => {
+    setVerifying(true);
+    try { setVerify(await api.verifySnapshots()); } catch (e) { toast(String(e), "error"); } finally { setVerifying(false); }
+  };
+
+  return (
+    <>
+      <Section title="Storage">
+        <Row icon={<HardDrive size={17} />} title={storage?.provider === "local" ? "Local / NAS folder" : "Snapshot storage"}
+          desc={storageErr ? <span className="text-rose-300">{storageErr}</span> : <span className="select-text break-all">{storage?.location ?? "…"}</span>} />
+      </Section>
+      <Section title="Integrity">
+        <Row icon={<ShieldCheck size={17} />} title="SHA-256 verification" desc="Hash every file before upload, after download and before restore.">
+          <Toggle checked={s.backup.verifySha256} onChange={(v) => saveSettings((x) => ({ ...x, backup: { ...x.backup, verifySha256: v } }))} />
+        </Row>
+        <Row icon={<FileCheck size={17} />} title="Verify all snapshots"
+          desc={verify ? (verify.failed.length ? <span className="text-rose-300">{verify.failed.length} of {verify.checked} failed — those snapshots are damaged; don't restore them.</span> : <span className="text-emerald-300">All {verify.checked} snapshots match their SHA-256.</span>) : "Re-read every stored archive and check its hash."}>
+          <Button size="sm" onClick={runVerify} disabled={verifying}>{verifying ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}Verify</Button>
+        </Row>
+        <Row icon={<RotateCcw size={17} />} title="Keep last snapshots" desc="Per game. Named snapshots are never pruned; the 5 newest safety backups are kept.">
+          <Segmented value={String(s.backup.keepLast)} onChange={(v) => saveSettings((x) => ({ ...x, backup: { ...x.backup, keepLast: Number(v) } }))}
+            options={[{ value: "5", label: "5" }, { value: "10", label: "10" }, { value: "20", label: "20" }, { value: "50", label: "50" }]} />
+        </Row>
+      </Section>
+      <Section title="Encryption">
+        <Row icon={<Lock size={17} />} title="Client-side encryption" desc="AES-256-GCM before snapshots leave this app. Applies to new snapshots.">
+          <Toggle checked={s.backup.encryptionEnabled} onChange={setEncryption} label="Client-side encryption" />
+        </Row>
+        <Row icon={<KeyRound size={17} />} title="Vault Key"
+          desc={vault?.hasKey ? <>Stored in your OS keychain · fingerprint <span className="font-mono text-slate-300">{vault.fingerprint}</span></> : "No key yet. One is created when you turn on encryption."}>
+          <div className="flex items-center gap-2">
+            {vault?.hasKey && <Button size="sm" variant="ghost" onClick={async () => { try { setKeyText({ text: await api.vaultExport(), fresh: false }); } catch (e) { toast(String(e), "error"); } }}><Eye size={14} />Show</Button>}
+            <Button size="sm" variant="ghost" onClick={() => setImporting(true)}>Import</Button>
+            <Button size="sm" variant="ghost" onClick={() => generate(!!vault?.hasKey)}>{vault?.hasKey ? "Replace" : "Generate"}</Button>
+          </div>
+        </Row>
+      </Section>
+      <Section title="Support">
+        <Row title="Export support bundle" desc="Logs and redacted settings as a ZIP.">
+          <div className="flex items-center gap-2">{soon(5)}<Button size="sm" disabled>Export</Button></div>
+        </Row>
+      </Section>
+
+      <Modal open={!!keyText} onClose={() => setKeyText(null)} title={keyText?.fresh ? "Save your Vault Key" : "Your Vault Key"}>
+        <div className="space-y-4">
+          <p className="text-sm leading-relaxed text-slate-300">
+            {keyText?.fresh ? "This key encrypts your snapshots. Store it in a password manager: " : "Keep this secret. "}
+            you'll need it to restore encrypted snapshots on another computer or after reinstalling. Without it, nobody can recover them.
+          </p>
+          <pre className="select-text break-all rounded-xl bg-black/40 p-3 font-mono text-xs text-slate-200 ring-1 ring-white/10">{keyText?.text}</pre>
+          <div className="flex justify-end gap-2">
+            <Button onClick={async () => { await navigator.clipboard.writeText(keyText?.text ?? ""); toast("Vault Key copied", "good"); }}><Copy size={14} />Copy</Button>
+            <Button variant="primary" onClick={() => setKeyText(null)}>I've saved it</Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal open={importing} onClose={() => setImporting(false)} title="Import a Vault Key">
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); doImport(); }}>
+          <p className="text-sm text-muted">Paste the key from your other device (starts with GCVK1:).</p>
+          <Input type="password" autoComplete="off" value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="GCVK1:…" />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setImporting(false)}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={!importText.trim()}>Import</Button>
+          </div>
+        </form>
+      </Modal>
+    </>
+  );
+}
+
+function SecretField({ name, status, onSaved, placeholder }: { name: SecretName; status: SecretStatus; onSaved: () => void; placeholder: string }) {
+  const [v, setV] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const has = !!status[name];
+  const save = async (value: string) => {
+    setErr(null);
+    try { await api.setSecret(name, value); setV(""); onSaved(); } catch (e) { setErr(String(e)); }
+  };
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); save(v); }}>
+        {has && <Pill tone="good"><Lock size={10} />In keychain</Pill>}
+        <Input type="password" autoComplete="off" className="w-56" value={v} onChange={(e) => setV(e.target.value)} placeholder={has ? "Replace key…" : placeholder} />
+        {v ? <Button size="sm" type="submit">Save</Button> : has ? <Button size="sm" variant="ghost" type="button" onClick={() => save("")}>Remove</Button> : null}
+      </form>
+      {err && <span className="text-[11px] text-rose-300">{err}</span>}
+    </div>
+  );
+}
+
+const AI_KEY: Partial<Record<AiProvider, SecretName>> = { openai: "openai_api_key", anthropic: "anthropic_api_key", gemini: "gemini_api_key" };
+
+function AiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => void }) {
+  const { settings: s, saveSettings } = useApp();
+  if (!s) return null;
+  const key = AI_KEY[s.ai.provider];
+  return (
+    <>
+      <Section title="Provider">
+        <Row icon={<Bot size={17} />} title="AI provider" desc="Bring your own key, or run fully local with Ollama.">
+          <Segmented value={s.ai.provider} onChange={(provider) => saveSettings((x) => ({ ...x, ai: { ...x.ai, provider } }))}
+            options={[{ value: "none", label: "Off" }, { value: "openai", label: "OpenAI" }, { value: "anthropic", label: "Claude" }, { value: "gemini", label: "Gemini" }, { value: "ollama", label: "Ollama" }]} />
+        </Row>
+        {key && <Row icon={<KeyRound size={17} />} title="API key" desc="Stored in the OS keychain, never in the database."><SecretField name={key} status={secrets} onSaved={onSecret} placeholder="Paste API key" /></Row>}
+        {s.ai.provider === "ollama" && (
+          <Row title="Ollama URL">
+            <Input className="w-64" value={s.ai.ollamaUrl} onChange={(e) => saveSettings((x) => ({ ...x, ai: { ...x.ai, ollamaUrl: e.target.value } }))} />
+          </Row>
+        )}
+      </Section>
+      <Section title="Privacy">
+        <Row icon={<ShieldCheck size={17} />} title="Secret redaction" desc="Strip usernames, home paths, API keys and tokens from logs before they reach a cloud AI provider.">
+          <Toggle checked={s.ai.redactSecrets} onChange={(v) => saveSettings((x) => ({ ...x, ai: { ...x.ai, redactSecrets: v } }))} />
+        </Row>
+      </Section>
+    </>
+  );
+}
+
+function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => void }) {
+  const { settings: s, saveSettings } = useApp();
+  if (!s) return null;
+  return (
+    <>
+      <Section title="Background">
+        <Row icon={<MonitorSmartphone size={17} />} title="Run in background" desc="Closing the window keeps Games Cloud in the tray / menu bar to sync saves when games exit.">
+          <Toggle checked={s.ui.runInBackground} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, runInBackground: v } }))} />
+        </Row>
+        <Row icon={<Power size={17} />} title="Launch at login" desc="Starts hidden in the tray / menu bar.">
+          <Toggle checked={s.ui.launchAtLogin} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, launchAtLogin: v } }))} />
+        </Row>
+      </Section>
+      <Section title="Library">
+        <Row icon={<Sparkles size={17} />} title="SteamGridDB API key" desc="Fetches cover art, heroes and logos automatically.">
+          <SecretField name="steamgriddb_api_key" status={secrets} onSaved={onSecret} placeholder="Paste API key" />
+        </Row>
+        <Row icon={<Gamepad2 size={17} />} title="Gamepad navigation" desc="Navigate and launch with an Xbox or PlayStation controller.">
+          <Toggle checked={s.ui.gamepadNavigation} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, gamepadNavigation: v } }))} />
+        </Row>
+        <Row title="Reduce motion" desc="Tone down animations.">
+          <Toggle checked={s.ui.reduceMotion} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, reduceMotion: v } }))} />
+        </Row>
+      </Section>
+    </>
+  );
+}

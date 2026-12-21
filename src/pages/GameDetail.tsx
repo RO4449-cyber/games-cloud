@@ -1,0 +1,143 @@
+import clsx from "clsx";
+import { motion } from "framer-motion";
+import { ArrowLeft, Clock, FileText, Image, Play, Square, Star, Trash2, TriangleAlert, Wine } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArtworkPicker } from "../components/ArtworkPicker";
+import { fallbackBackground } from "../components/Artwork";
+import { SOURCE_LABEL } from "../components/GameCard";
+import { LaunchSettings } from "../components/LaunchSettings";
+import { Modal } from "../components/Modal";
+import { SavesPanel } from "../components/SavesPanel";
+import { Button, Card, Pill, Segmented } from "../components/ui";
+import { api } from "../lib/api";
+import { formatDuration, formatPlaytime, timeAgo, useApp } from "../lib/store";
+import type { PlaySession } from "../lib/types";
+
+export function GameDetail() {
+  const { games, gameId, running, prevView, setView, launch, stop, toggleFavorite, deleteGame } = useApp();
+  const game = games.find((g) => g.id === gameId);
+  const [tab, setTab] = useState<"overview" | "saves" | "launch">("overview");
+  const [sessions, setSessions] = useState<PlaySession[]>([]);
+  const [art, setArt] = useState(false);
+  const [log, setLog] = useState<{ title: string; text: string } | null>(null);
+  const isRunning = !!(game && running[game.id]);
+
+  // Reload sessions when the game changes or a run ends (playtime changes).
+  useEffect(() => {
+    if (game) api.listSessions(game.id).then(setSessions).catch(() => setSessions([]));
+  }, [game?.id, game?.playtimeSeconds, isRunning]);
+
+  if (!game) return null;
+
+  const crashes = sessions.filter((s) => s.crashed).length;
+  const openLog = async (s: PlaySession) => {
+    try { setLog({ title: `Log — ${new Date(s.startedAt).toLocaleString()}`, text: (await api.readSessionLog(s.id)) || "(empty — the game wrote nothing to stdout/stderr)" }); }
+    catch (e) { setLog({ title: "Log", text: String(e) }); }
+  };
+
+  return (
+    <div className="flex h-full flex-col overflow-y-auto">
+      {/* hero */}
+      <div className="relative h-72 shrink-0 overflow-hidden">
+        {game.heroUrl ? <img src={game.heroUrl} alt="" className="size-full object-cover" draggable={false} /> : <div className="size-full" style={{ background: fallbackBackground(game.name) }} />}
+        <div className="absolute inset-0 bg-gradient-to-t from-base via-base/40 to-transparent" />
+        <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
+        <button onClick={() => setView(prevView)} className="glass absolute left-6 top-10 flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm text-slate-200 hover:text-white">
+          <ArrowLeft size={15} />Back
+        </button>
+        <div className="absolute inset-x-8 bottom-6 flex items-end gap-6">
+          <div className="min-w-0 flex-1">
+            {game.logoUrl ? (
+              <img src={game.logoUrl} alt={game.name} className="max-h-24 max-w-sm object-contain drop-shadow-2xl" draggable={false} />
+            ) : (
+              <h1 className="text-4xl font-bold tracking-tight drop-shadow-lg">{game.name}</h1>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Pill>{SOURCE_LABEL[game.source]}</Pill>
+              {isRunning && <Pill tone="good"><span className="size-1.5 animate-pulse rounded-full bg-emerald-300" />Playing</Pill>}
+              {crashes > 0 && <Pill tone="warn"><TriangleAlert size={11} />{crashes} recent crash{crashes === 1 ? "" : "es"}</Pill>}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" aria-label={game.favorite ? "Unfavorite" : "Favorite"} onClick={() => toggleFavorite(game.id)} className={clsx(game.favorite && "text-amber-300")}>
+              <Star size={17} fill={game.favorite ? "currentColor" : "none"} />
+            </Button>
+            <Button variant="secondary" onClick={() => setArt(true)}><Image size={15} />Artwork</Button>
+            {isRunning ? (
+              <Button size="lg" variant="danger" onClick={() => stop(game.id)}><Square size={14} fill="currentColor" />Stop</Button>
+            ) : (
+              <motion.div whileTap={{ scale: 0.96 }}>
+                <Button size="lg" variant="primary" onClick={() => launch(game.id)} className="px-8"><Play size={16} fill="currentColor" />Play</Button>
+              </motion.div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-6 px-8 pb-10 pt-2">
+        <div className="grid grid-cols-3 gap-4">
+          <Stat label="Playtime" value={formatPlaytime(game.playtimeSeconds)} />
+          <Stat label="Last played" value={timeAgo(game.lastPlayedAt)} />
+          <Stat label="Last backup" value={timeAgo(game.lastBackupAt)} sub={game.lastBackupAt ? undefined : "Add save locations in Saves & Timeline"} />
+        </div>
+
+        <Segmented value={tab} onChange={setTab} options={[{ value: "overview", label: "Sessions" }, { value: "saves", label: "Saves & Timeline" }, { value: "launch", label: "Launch settings" }]} />
+
+        {tab === "saves" ? (
+          <SavesPanel game={game} />
+        ) : tab === "overview" ? (
+          <Card>
+            {sessions.length === 0 && <div className="px-5 py-8 text-center text-sm text-muted">No sessions yet. Hit Play — playtime and crashes are tracked automatically.</div>}
+            {sessions.map((s) => (
+              <div key={s.id} className="flex items-center gap-4 px-5 py-3 text-sm">
+                <div className={clsx("grid size-8 place-items-center rounded-lg", s.crashed ? "bg-amber-400/10 text-amber-300" : "bg-white/[0.05] text-muted")}>
+                  {s.crashed ? <TriangleAlert size={15} /> : <Clock size={15} />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div>{new Date(s.startedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</div>
+                  <div className="text-xs text-muted">
+                    {!s.endedAt ? "In progress" : !s.tracked ? "Launched via store — not tracked" : formatDuration(Math.round((new Date(s.endedAt).getTime() - new Date(s.startedAt).getTime()) / 1000))}
+                    {s.exitCode !== null && s.exitCode !== 0 && ` · exit code ${s.exitCode}`}
+                  </div>
+                </div>
+                {s.crashed && <Pill tone="warn">Crashed</Pill>}
+                {s.logPath && <Button size="sm" variant="ghost" onClick={() => openLog(s)}><FileText size={13} />Log</Button>}
+              </div>
+            ))}
+          </Card>
+        ) : (
+          <Card className="p-6">
+            {game.source === "wine" && !game.bottleId && (
+              <div className="mb-5 flex items-center gap-2 rounded-xl bg-violet-500/10 px-4 py-3 text-xs text-violet-200 ring-1 ring-violet-400/20">
+                <Wine size={14} />Choose the bottle this game is installed in. Scan for bottles in Settings → Wine &amp; Paths.
+              </div>
+            )}
+            <LaunchSettings game={game} />
+          </Card>
+        )}
+
+        <div className="flex justify-end">
+          <Button variant="ghost" className="text-rose-300 hover:text-rose-200" onClick={() => {
+            if (confirm(`Remove ${game.name} from your library? Save files are not touched.`)) deleteGame(game.id);
+          }}><Trash2 size={14} />Remove from library</Button>
+        </div>
+      </div>
+
+      <ArtworkPicker game={game} open={art} onClose={() => setArt(false)} />
+      <Modal wide open={!!log} onClose={() => setLog(null)} title={log?.title ?? ""}>
+        <pre className="max-h-96 select-text overflow-auto whitespace-pre-wrap break-all rounded-xl bg-black/40 p-3 font-mono text-[11px] leading-relaxed text-slate-300">{log?.text}</pre>
+      </Modal>
+    </div>
+  );
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-2xl bg-surface px-5 py-4 ring-1 ring-line">
+      <div className="text-xs text-muted">{label}</div>
+      <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
+      {sub && <div className="mt-0.5 text-[11px] text-slate-600">{sub}</div>}
+    </div>
+  );
+}
+

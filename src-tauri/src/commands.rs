@@ -1,0 +1,441 @@
+//! Tauri command surface for Phase 1. Every command returns `AppResult` so
+//! errors reach the frontend as plain strings.
+
+use std::collections::HashMap;
+use std::sync::atomic::Ordering;
+
+use rusqlite::params;
+use serde::Serialize;
+use tauri::{AppHandle, State};
+use tauri_plugin_autostart::ManagerExt;
+
+use crate::error::{AppError, AppResult};
+use crate::games::{self, Game, GameUpdate, NewGame, PlaySession};
+use crate::launcher::{self, RunningInfo};
+use crate::metadata::{self, SgdbGame};
+use crate::wine::{self, Bottle, DiscoveredApp};
+use crate::scanner::{self, EnvScan};
+use crate::secrets;
+use crate::settings::{self, Settings};
+use crate::state::AppState;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub version: String,
+    pub os: &'static str,
+    pub arch: &'static str,
+    pub data_dir: String,
+    pub db_path: String,
+}
+
+#[tauri::command]
+pub fn get_app_info(app: AppHandle, state: State<AppState>) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        data_dir: state.data_dir.to_string_lossy().into(),
+        db_path: state.db_path.to_string_lossy().into(),
+    }
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<AppState>) -> AppResult<Settings> {
+    let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+    settings::load(&conn)
+}
+
+/// Persist settings and apply OS-level side effects (autostart, tray behaviour).
+#[tauri::command]
+pub fn update_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> AppResult<Settings> {
+    {
+        let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+        settings::save(&conn, &settings)?;
+    }
+    state.run_in_background.store(settings.ui.run_in_background, Ordering::Relaxed);
+    apply_autostart(&app, settings.ui.launch_at_login);
+    Ok(settings)
+}
+
+fn apply_autostart(app: &AppHandle, enabled: bool) {
+    let al = app.autolaunch();
+    let current = al.is_enabled().unwrap_or(false);
+    let res = match (enabled, current) {
+        (true, false) => al.enable(),
+        (false, true) => al.disable(),
+        _ => Ok(()),
+    };
+    if let Err(e) = res {
+        log::warn!("autostart toggle failed: {e}");
+    }
+}
+
+#[tauri::command]
+pub fn list_games(state: State<AppState>) -> AppResult<Vec<Game>> {
+    let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+    games::list(&conn)
+}
+
+#[tauri::command]
+pub fn add_game(state: State<AppState>, game: NewGame) -> AppResult<Game> {
+    let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+    games::add(&conn, game)
+}
+
+#[tauri::command]
+pub fn update_game(state: State<AppState>, id: String, update: GameUpdate) -> AppResult<Game> {
+    let conn = lock(&state)?;
+    games::update(&conn, &id, update)
+}
+
+#[tauri::command]
+pub fn delete_game(state: State<AppState>, id: String) -> AppResult<()> {
+    let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+    games::delete(&conn, &id)
+}
+
+#[tauri::command]
+pub fn set_game_favorite(state: State<AppState>, id: String, favorite: bool) -> AppResult<Game> {
+    let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+    games::set_favorite(&conn, &id, favorite)
+}
+
+/// Scan for Wine bottles / game folders and remember detected bottles.
+#[tauri::command]
+pub async fn scan_environment(state: State<'_, AppState>) -> AppResult<EnvScan> {
+    let extra = {
+        let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+        settings::load(&conn)?.wine.extra_prefix_paths
+    };
+    let scan = tauri::async_runtime::spawn_blocking(move || scanner::scan(&extra))
+        .await
+        .map_err(|e| AppError::Msg(e.to_string()))?;
+
+    let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+    let now = chrono::Utc::now().to_rfc3339();
+    for b in &scan.bottles {
+        conn.execute(
+            "INSERT INTO bottles (id, kind, name, path, detected_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(path) DO UPDATE SET name = excluded.name, kind = excluded.kind",
+            params![uuid::Uuid::new_v4().to_string(), b.kind, b.name, b.path, now],
+        )?;
+    }
+    Ok(scan)
+}
+
+/// Store a secret in the OS keychain. An empty value deletes it.
+#[tauri::command]
+pub fn set_secret(name: String, value: String) -> AppResult<()> {
+    secrets::set(&name, &value)
+}
+
+/// Which secrets are present — never their values.
+#[tauri::command]
+pub fn secret_status() -> HashMap<&'static str, bool> {
+    secrets::ALLOWED.iter().map(|n| (*n, secrets::has(n))).collect()
+}
+
+fn lock<'a>(state: &'a State<AppState>) -> AppResult<std::sync::MutexGuard<'a, rusqlite::Connection>> {
+    state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))
+}
+
+// ------------------------------------------------------------------ launcher
+
+#[tauri::command]
+pub fn launch_game(app: AppHandle, id: String) -> AppResult<String> {
+    launcher::launch(&app, &id)
+}
+
+#[tauri::command]
+pub fn stop_game(app: AppHandle, id: String) -> AppResult<()> {
+    launcher::stop(&app, &id)
+}
+
+#[tauri::command]
+pub fn running_games(app: AppHandle) -> Vec<RunningInfo> {
+    launcher::list_running(&app)
+}
+
+#[tauri::command]
+pub fn list_sessions(state: State<AppState>, game_id: String) -> AppResult<Vec<PlaySession>> {
+    let conn = lock(&state)?;
+    games::sessions(&conn, &game_id, 50)
+}
+
+/// Tail of a session's stdout/stderr log (last 32 KiB).
+#[tauri::command]
+pub fn read_session_log(state: State<AppState>, session_id: String) -> AppResult<String> {
+    let path: Option<String> = {
+        let conn = lock(&state)?;
+        conn.query_row("SELECT log_path FROM play_sessions WHERE id = ?1", [&session_id], |r| r.get(0))?
+    };
+    let path = path.ok_or_else(|| AppError::Msg("This session has no log (store launches aren't captured)".into()))?;
+    // Only read files inside our own logs directory.
+    let logs = state.data_dir.join("logs");
+    let p = std::path::PathBuf::from(&path);
+    if !p.starts_with(&logs) {
+        return Err(AppError::Msg("Log path is outside the app's log folder".into()));
+    }
+    launcher::log_tail(&p, 32 * 1024)
+}
+
+// ------------------------------------------------------------------ bottles
+
+#[tauri::command]
+pub fn list_bottles(state: State<AppState>) -> AppResult<Vec<Bottle>> {
+    let conn = lock(&state)?;
+    wine::list(&conn)
+}
+
+#[tauri::command]
+pub fn set_bottle_backend(state: State<AppState>, id: String, backend: Option<String>) -> AppResult<Bottle> {
+    let conn = lock(&state)?;
+    wine::set_backend(&conn, &id, backend.as_deref().filter(|b| !b.is_empty()))
+}
+
+#[tauri::command]
+pub async fn discover_bottle_apps(state: State<'_, AppState>, bottle_id: String) -> AppResult<Vec<DiscoveredApp>> {
+    let path = {
+        let conn = lock(&state)?;
+        wine::get(&conn, &bottle_id)?.path
+    };
+    tauri::async_runtime::spawn_blocking(move || wine::discover_apps(std::path::Path::new(&path)))
+        .await
+        .map_err(|e| AppError::Msg(e.to_string()))
+}
+
+// ------------------------------------------------------------------ SteamGridDB
+
+#[tauri::command]
+pub async fn sgdb_search(term: String) -> AppResult<Vec<SgdbGame>> {
+    metadata::Client::from_keychain()?.search(&term).await
+}
+
+#[tauri::command]
+pub async fn sgdb_apply(state: State<'_, AppState>, game_id: String, sgdb_id: i64) -> AppResult<Game> {
+    let art = metadata::Client::from_keychain()?.artwork(sgdb_id).await?;
+    let conn = lock(&state)?;
+    games::set_artwork(&conn, &game_id, Some(sgdb_id), art.cover, art.hero, art.logo)
+}
+
+/// Best-effort automatic match: Steam App ID first, else the top name search hit.
+/// Returns None when there's no key or no match, so callers can fire and forget.
+#[tauri::command]
+pub async fn sgdb_auto(state: State<'_, AppState>, game_id: String) -> AppResult<Option<Game>> {
+    let Ok(client) = metadata::Client::from_keychain() else { return Ok(None) };
+    let game = {
+        let conn = lock(&state)?;
+        games::get(&conn, &game_id)?
+    };
+    let mut hit = None;
+    if let Some(app_id) = &game.steam_app_id {
+        hit = client.by_steam_id(app_id).await?;
+    }
+    if hit.is_none() {
+        hit = client.search(&game.name).await?.into_iter().next();
+    }
+    let Some(hit) = hit else { return Ok(None) };
+    let art = client.artwork(hit.id).await?;
+    let conn = lock(&state)?;
+    Ok(Some(games::set_artwork(&conn, &game_id, Some(hit.id), art.cover, art.hero, art.logo)?))
+}
+
+// ------------------------------------------------------------------ saves & backups (Phase 3)
+
+use crate::backup::{self, ActivityItem, BackupOutcome, BackupRequest, RestoreReport, Snapshot, VerifyReport};
+use crate::ludusavi::{self, Detection, ManifestStatus};
+use crate::savepaths::{self, GamePath};
+use tauri::Manager;
+
+/// Build a backup context from current settings. Call inside spawn_blocking.
+pub fn backup_ctx(state: &AppState) -> AppResult<backup::Ctx<'_>> {
+    let settings = {
+        let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+        settings::load(&conn)?
+    };
+    let provider = crate::storage::from_settings(&settings, &state.data_dir)?;
+    Ok(backup::Ctx { db: &state.db, data_dir: &state.data_dir, settings, provider, key_override: None })
+}
+
+/// Run blocking backup work off the async runtime with access to AppState.
+async fn blocking<T: Send + 'static>(app: AppHandle, f: impl FnOnce(&AppState) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(move || f(&app.state::<AppState>()))
+        .await
+        .map_err(|e| AppError::Msg(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn list_game_paths(state: State<AppState>, game_id: String) -> AppResult<Vec<GamePath>> {
+    savepaths::list(&*lock(&state)?, &game_id)
+}
+
+#[tauri::command]
+pub fn add_game_path(state: State<AppState>, game_id: String, kind: String, path: String, origin: Option<String>) -> AppResult<Vec<GamePath>> {
+    let conn = lock(&state)?;
+    let game = games::get(&conn, &game_id)?;
+    let platform = if game.source == "wine" { "wine" } else { savepaths::current_platform() };
+    savepaths::add(&conn, &game_id, &kind, &path, platform, origin.as_deref().unwrap_or("manual"))?;
+    savepaths::list(&conn, &game_id)
+}
+
+#[tauri::command]
+pub fn set_game_path_kind(state: State<AppState>, id: String, kind: String) -> AppResult<()> {
+    savepaths::set_kind(&*lock(&state)?, &id, &kind)
+}
+
+#[tauri::command]
+pub fn remove_game_path(state: State<AppState>, id: String) -> AppResult<()> {
+    savepaths::remove(&*lock(&state)?, &id)
+}
+
+#[tauri::command]
+pub fn ludusavi_status(state: State<AppState>) -> ManifestStatus {
+    ludusavi::status(&state.data_dir)
+}
+
+#[tauri::command]
+pub async fn ludusavi_update(state: State<'_, AppState>) -> AppResult<ManifestStatus> {
+    ludusavi::update(&state.data_dir).await
+}
+
+/// Install folder guess for Ludusavi's `<base>`.
+fn install_base(exec: &std::path::Path) -> Option<std::path::PathBuf> {
+    let s = exec.to_string_lossy().replace('\\', "/");
+    if let Some(i) = s.find("steamapps/common/") {
+        let rest = &s[i + "steamapps/common/".len()..];
+        let folder = rest.split('/').next()?;
+        return Some(std::path::PathBuf::from(format!("{}{}", &s[..i + "steamapps/common/".len()], folder)));
+    }
+    exec.parent().map(std::path::Path::to_path_buf)
+}
+
+#[tauri::command]
+pub async fn detect_save_paths(app: AppHandle, game_id: String) -> AppResult<Detection> {
+    blocking(app, move |state| {
+        let (game, bottle) = {
+            let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+            let g = games::get(&conn, &game_id)?;
+            let b = match (&g.source[..], &g.bottle_id) {
+                ("wine", Some(id)) => Some(wine::get(&conn, id)?),
+                _ => None,
+            };
+            (g, b)
+        };
+        let manifest = ludusavi::load(&state.data_dir)?;
+        let Some((name, entry)) = ludusavi::find(&manifest, &game.name, game.steam_app_id.as_deref()) else {
+            return Ok(Detection { manifest_name: None, suggestions: vec![], unresolved: vec![] });
+        };
+        let store = match game.source.as_str() { "steam" => Some("steam"), "gog" => Some("gog"), _ => None };
+        let ctx = match &bottle {
+            Some(b) => {
+                let prefix = std::path::Path::new(&b.path);
+                let base = game.exec_path.as_deref().map(|e| wine::to_host_path(prefix, e)).and_then(|p| install_base(&p));
+                ludusavi::Context::wine(prefix, store, base)
+            }
+            None => ludusavi::Context::native(store, game.exec_path.as_deref().and_then(|e| install_base(std::path::Path::new(e)))),
+        };
+        let (suggestions, unresolved) = ludusavi::resolve(entry, &ctx);
+        Ok(Detection { manifest_name: Some(name.clone()), suggestions, unresolved })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn backup_now(app: AppHandle, game_id: String, tag: Option<String>, force: bool) -> AppResult<BackupOutcome> {
+    blocking(app, move |state| {
+        let ctx = backup_ctx(state)?;
+        backup::backup(&ctx, BackupRequest { game_id: &game_id, kind: "manual", tag: tag.as_deref(), force })
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn list_snapshots(state: State<AppState>, game_id: String) -> AppResult<Vec<Snapshot>> {
+    backup::list_snapshots(&*lock(&state)?, &game_id)
+}
+
+#[tauri::command]
+pub fn recent_activity(state: State<AppState>, limit: Option<u32>) -> AppResult<Vec<ActivityItem>> {
+    backup::recent(&*lock(&state)?, limit.unwrap_or(100))
+}
+
+#[tauri::command]
+pub fn tag_snapshot(state: State<AppState>, id: String, tag: Option<String>) -> AppResult<Snapshot> {
+    backup::set_tag(&*lock(&state)?, &id, tag.as_deref())
+}
+
+#[tauri::command]
+pub async fn delete_snapshot(app: AppHandle, id: String) -> AppResult<()> {
+    blocking(app, move |state| backup::delete_snapshot(&backup_ctx(state)?, &id)).await
+}
+
+#[tauri::command]
+pub async fn restore_snapshot(app: AppHandle, id: String, include_configs: bool) -> AppResult<RestoreReport> {
+    blocking(app, move |state| backup::restore(&backup_ctx(state)?, &id, include_configs)).await
+}
+
+#[tauri::command]
+pub async fn export_snapshot_zip(app: AppHandle, id: String, dest: String) -> AppResult<usize> {
+    blocking(app, move |state| backup::export_snapshot(&backup_ctx(state)?, &id, std::path::Path::new(&dest))).await
+}
+
+#[tauri::command]
+pub async fn import_save_zip(app: AppHandle, game_id: String, zip_path: String, target: Option<String>) -> AppResult<RestoreReport> {
+    blocking(app, move |state| {
+        backup::import_zip(&backup_ctx(state)?, &game_id, std::path::Path::new(&zip_path), target.as_deref().map(std::path::Path::new))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn verify_snapshots(app: AppHandle) -> AppResult<VerifyReport> {
+    blocking(app, |state| backup::verify_all(&backup_ctx(state)?)).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    pub provider: String,
+    pub location: String,
+}
+
+#[tauri::command]
+pub fn storage_info(state: State<AppState>) -> AppResult<StorageInfo> {
+    let s = settings::load(&*lock(&state)?)?;
+    let p = crate::storage::from_settings(&s, &state.data_dir)?;
+    Ok(StorageInfo { provider: p.id().into(), location: p.describe() })
+}
+
+// ------------------------------------------------------------------ Vault Key
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultStatus {
+    pub has_key: bool,
+    pub fingerprint: Option<String>,
+}
+
+#[tauri::command]
+pub fn vault_status() -> AppResult<VaultStatus> {
+    let k = crate::vault::load_key()?;
+    Ok(VaultStatus { has_key: k.is_some(), fingerprint: k.as_ref().map(crate::vault::fingerprint) })
+}
+
+/// Generate a key and return its export text once, so the user can store it safely.
+#[tauri::command]
+pub fn vault_generate(replace: bool) -> AppResult<String> {
+    Ok(crate::vault::encode(&crate::vault::generate(replace)?))
+}
+
+/// Only called from an explicit "Show / copy key" action in Settings.
+#[tauri::command]
+pub fn vault_export() -> AppResult<String> {
+    Ok(crate::vault::encode(&crate::vault::require_key()?))
+}
+
+#[tauri::command]
+pub fn vault_import(text: String, replace: bool) -> AppResult<VaultStatus> {
+    let k = crate::vault::import(&text, replace)?;
+    Ok(VaultStatus { has_key: true, fingerprint: Some(crate::vault::fingerprint(&k)) })
+}

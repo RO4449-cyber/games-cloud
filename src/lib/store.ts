@@ -1,0 +1,180 @@
+import { create } from "zustand";
+import { api, on } from "./api";
+import type { AppInfo, Game, GameExited, GameUpdate, NewGame, RunningInfo, Settings } from "./types";
+
+export type View = "library" | "favorites" | "recent" | "activity" | "doctor" | "settings" | "game";
+
+export interface Toast { id: number; tone: "info" | "error" | "good"; text: string }
+
+interface AppStore {
+  ready: boolean;
+  error: string | null;
+  info: AppInfo | null;
+  settings: Settings | null;
+  games: Game[];
+  running: Record<string, RunningInfo>;
+  view: View;
+  /** Where "Back" from the game page returns to. */
+  prevView: View;
+  gameId: string | null;
+  search: string;
+  crash: GameExited | null;
+  toasts: Toast[];
+  /** Bumped whenever a background backup finishes, so open timelines can refresh. */
+  backupTick: number;
+  refreshGames: () => Promise<void>;
+  init: () => Promise<void>;
+  setView: (v: View) => void;
+  openGame: (id: string) => void;
+  setSearch: (q: string) => void;
+  saveSettings: (patch: (s: Settings) => Settings) => Promise<void>;
+  addGame: (g: NewGame) => Promise<Game>;
+  updateGame: (id: string, u: GameUpdate) => Promise<Game>;
+  replaceGame: (g: Game) => void;
+  deleteGame: (id: string) => Promise<void>;
+  toggleFavorite: (id: string) => Promise<void>;
+  launch: (id: string) => Promise<void>;
+  stop: (id: string) => Promise<void>;
+  dismissCrash: () => void;
+  toast: (text: string, tone?: Toast["tone"]) => void;
+  dropToast: (id: number) => void;
+}
+
+let unsubscribers: (() => void)[] = [];
+let toastSeq = 0;
+
+export const useApp = create<AppStore>((set, get) => ({
+  ready: false,
+  error: null,
+  info: null,
+  settings: null,
+  games: [],
+  running: {},
+  view: "library",
+  prevView: "library",
+  gameId: null,
+  search: "",
+  crash: null,
+  toasts: [],
+  backupTick: 0,
+  refreshGames: async () => set({ games: await api.listGames() }),
+
+  init: async () => {
+    try {
+      const [info, settings, games, running] = await Promise.all([api.appInfo(), api.getSettings(), api.listGames(), api.runningGames()]);
+      set({ info, settings, games, running: Object.fromEntries(running.map((r) => [r.gameId, r])), ready: true });
+    } catch (e) {
+      set({ error: String(e), ready: true });
+    }
+    unsubscribers.forEach((u) => u());
+    unsubscribers = [
+      on("game://started", (r) => set({
+        running: { ...get().running, [r.gameId]: r },
+        games: get().games.map((g) => (g.id === r.gameId ? { ...g, lastPlayedAt: r.startedAt } : g)),
+      })),
+      on("game://exited", async (e) => {
+        const { [e.gameId]: _, ...rest } = get().running;
+        set({ running: rest });
+        // Pull fresh playtime / last played.
+        const games = await api.listGames();
+        set({ games });
+        if (e.crashed) set({ crash: e });
+        else if (e.tracked && e.durationSeconds > 0) get().toast(`${e.gameName} — session ${formatDuration(e.durationSeconds)}`, "good");
+      }),
+      on("backup://done", async (d) => {
+        set({ games: await api.listGames(), backupTick: get().backupTick + 1 });
+        const o = d.outcome;
+        if (d.error) get().toast(`${d.gameName}: backup failed — ${d.error}`, "error");
+        else if (o?.status === "created")
+          get().toast(`${d.gameName} backed up · ${formatBytes(o.snapshot.sizeBytes)} → ${formatBytes(o.snapshot.archiveBytes)}${o.verified ? " · SHA-256 verified" : ""}`, "good");
+        else if (o?.status === "blocked") get().toast(`${d.gameName}: backup paused — ${o.warnings[0]}. Review it in the Saves tab.`, "error");
+      }),
+    ];
+  },
+  setView: (view) => set({ view }),
+  openGame: (id) => set({ gameId: id, prevView: get().view === "game" ? get().prevView : get().view, view: "game" }),
+  setSearch: (search) => set({ search }),
+  saveSettings: async (patch) => {
+    const cur = get().settings;
+    if (!cur) return;
+    const next = patch(structuredClone(cur));
+    set({ settings: next }); // optimistic
+    try {
+      set({ settings: await api.updateSettings(next) });
+    } catch (e) {
+      set({ settings: cur });
+      get().toast(String(e), "error");
+    }
+  },
+  addGame: async (g) => {
+    const game = await api.addGame(g);
+    set({ games: [game, ...get().games] });
+    // Fire-and-forget artwork lookup (no-op without a SteamGridDB key).
+    api.sgdbAuto(game.id).then((art) => art && get().replaceGame(art)).catch(() => {});
+    return game;
+  },
+  updateGame: async (id, u) => {
+    const game = await api.updateGame(id, u);
+    get().replaceGame(game);
+    return game;
+  },
+  replaceGame: (g) => set({ games: get().games.map((x) => (x.id === g.id ? g : x)) }),
+  deleteGame: async (id) => {
+    await api.deleteGame(id);
+    set({ games: get().games.filter((g) => g.id !== id), ...(get().gameId === id ? { view: get().prevView, gameId: null } : {}) });
+  },
+  toggleFavorite: async (id) => {
+    const g = get().games.find((x) => x.id === id);
+    if (!g) return;
+    get().replaceGame(await api.setFavorite(id, !g.favorite));
+  },
+  launch: async (id) => {
+    try {
+      await api.launchGame(id);
+    } catch (e) {
+      get().toast(String(e), "error");
+    }
+  },
+  stop: async (id) => {
+    try {
+      await api.stopGame(id);
+    } catch (e) {
+      get().toast(String(e), "error");
+    }
+  },
+  dismissCrash: () => set({ crash: null }),
+  toast: (text, tone = "info") => {
+    const id = ++toastSeq;
+    set({ toasts: [...get().toasts, { id, text, tone }] });
+    setTimeout(() => get().dropToast(id), tone === "error" ? 6000 : 4000);
+  },
+  dropToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+}));
+
+export function formatDuration(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+export function formatPlaytime(sec: number): string {
+  if (sec === 0) return "Never played";
+  return sec < 60 ? "< 1 min" : formatDuration(sec);
+}
+
+export function timeAgo(iso: string | null): string {
+  if (!iso) return "Never";
+  const d = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (d < 60) return "Just now";
+  if (d < 3600) return `${Math.floor(d / 60)}m ago`;
+  if (d < 86400) return `${Math.floor(d / 3600)}h ago`;
+  return `${Math.floor(d / 86400)}d ago`;
+}
+
+export function formatBytes(b: number): string {
+  if (b >= 1 << 30) return `${(b / (1 << 30)).toFixed(1)} GB`;
+  if (b >= 1 << 20) return `${(b / (1 << 20)).toFixed(1)} MB`;
+  if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+  return `${b} B`;
+}

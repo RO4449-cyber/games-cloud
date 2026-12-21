@@ -1,0 +1,134 @@
+mod backup;
+mod commands;
+mod db;
+mod error;
+mod games;
+mod launcher;
+mod ludusavi;
+mod metadata;
+mod scanner;
+mod secrets;
+mod savepaths;
+mod settings;
+mod storage;
+mod state;
+mod tray;
+mod vault;
+mod wine;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+use tauri::{Manager, RunEvent, WindowEvent};
+
+use crate::state::AppState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // Must be first: a second launch just focuses the running instance.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(launcher::Running::default())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let db_path = data_dir.join("games-cloud.sqlite3");
+            let conn = db::open(&db_path).map_err(|e| e.to_string())?;
+            let s = settings::load(&conn).map_err(|e| e.to_string())?;
+            let orphans = games::close_orphan_sessions(&conn).map_err(|e| e.to_string())?;
+            if orphans > 0 {
+                log::warn!("closed {orphans} play session(s) left open by a previous run");
+            }
+
+            app.manage(AppState {
+                db: Mutex::new(conn),
+                data_dir,
+                db_path,
+                run_in_background: AtomicBool::new(s.ui.run_in_background),
+            });
+
+            tray::build(app.handle())?;
+
+            // Started by the login item: stay in the tray/menu bar.
+            if std::env::args().any(|a| a == "--hidden") && s.onboarding_complete {
+                tray::hide_main(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    let bg = window.state::<AppState>().run_in_background.load(Ordering::Relaxed);
+                    if bg {
+                        api.prevent_close();
+                        tray::hide_main(window.app_handle());
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_app_info,
+            commands::get_settings,
+            commands::update_settings,
+            commands::list_games,
+            commands::add_game,
+            commands::update_game,
+            commands::delete_game,
+            commands::set_game_favorite,
+            commands::scan_environment,
+            commands::set_secret,
+            commands::secret_status,
+            commands::launch_game,
+            commands::stop_game,
+            commands::running_games,
+            commands::list_sessions,
+            commands::read_session_log,
+            commands::list_bottles,
+            commands::set_bottle_backend,
+            commands::discover_bottle_apps,
+            commands::sgdb_search,
+            commands::sgdb_apply,
+            commands::sgdb_auto,
+            commands::list_game_paths,
+            commands::add_game_path,
+            commands::set_game_path_kind,
+            commands::remove_game_path,
+            commands::ludusavi_status,
+            commands::ludusavi_update,
+            commands::detect_save_paths,
+            commands::backup_now,
+            commands::list_snapshots,
+            commands::recent_activity,
+            commands::tag_snapshot,
+            commands::delete_snapshot,
+            commands::restore_snapshot,
+            commands::export_snapshot_zip,
+            commands::import_save_zip,
+            commands::verify_snapshots,
+            commands::storage_info,
+            commands::vault_status,
+            commands::vault_generate,
+            commands::vault_export,
+            commands::vault_import,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Games Cloud")
+        .run(|app, event| match event {
+            // macOS: clicking the Dock icon while hidden brings the window back.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { has_visible_windows: false, .. } => tray::show_main(app),
+            // Closing the last window quits only when background mode is off.
+            RunEvent::ExitRequested { api, code: None, .. }
+                if app.state::<AppState>().run_in_background.load(Ordering::Relaxed) =>
+            {
+                api.prevent_exit();
+            }
+            _ => {}
+        });
+}
