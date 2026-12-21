@@ -1,16 +1,18 @@
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Bot, Cloud, Copy, Cpu, Eye, EyeOff, FileCheck, Palette, ScanSearch, FolderSearch, Gamepad2, HardDrive, KeyRound, Laptop, Link2, Loader2, Lock, MonitorSmartphone,
+  Bot, Cloud, CloudUpload, Copy, LogOut, Cpu, Eye, EyeOff, FileCheck, Palette, ScanSearch, FolderSearch, Gamepad2, HardDrive, KeyRound, Laptop, Link2, Loader2, Lock, MonitorSmartphone,
   Power, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Wine,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BACKENDS, PathInput } from "../components/LaunchSettings";
+import { GoogleSignInButton, useGoogleStatus } from "../components/CloudDialogs";
 import { Modal } from "../components/Modal";
+import { SyncPairs } from "../components/SyncPairs";
 import { Button, Card, Input, Pill, Row, Segmented, Toggle } from "../components/ui";
 import { api } from "../lib/api";
 import { useApp } from "../lib/store";
-import type { Accent, AiProvider, Bottle, EnvScan, ManifestStatus, StorageInfo, VaultStatus, VerifyReport, SecretName, SecretStatus, StorageKind } from "../lib/types";
+import type { Accent, AiProvider, Bottle, EnvScan, ManifestStatus, QueueItem, StorageInfo, VaultStatus, VerifyReport, SecretName, SecretStatus, StorageKind } from "../lib/types";
 
 type Tab = "account" | "pairs" | "wine" | "backups" | "ai" | "ui";
 
@@ -24,7 +26,14 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
 ];
 
 export function SettingsPage() {
-  const [tab, setTab] = useState<Tab>("account");
+  // Other screens can deep-link a tab (e.g. a conflict → Sync Pairs).
+  const linked = useApp((x) => x.settingsTab);
+  const [tab, setTab] = useState<Tab>((linked as Tab) ?? "account");
+  useEffect(() => {
+    if (!linked) return;
+    setTab(linked as Tab);
+    useApp.setState({ settingsTab: null });
+  }, [linked]);
   const [secrets, setSecrets] = useState<SecretStatus>({});
   const refreshSecrets = () => api.secretStatus().then(setSecrets).catch(() => {});
   useEffect(() => { refreshSecrets(); }, []);
@@ -76,35 +85,69 @@ const soon = (phase: number) => <Pill tone="info">Phase {phase}</Pill>;
 // ------------------------------------------------------------------ tabs
 
 function AccountTab() {
-  const { settings: s, saveSettings } = useApp();
+  const { settings: s, saveSettings, toast, reloadSettings, syncing, syncNow } = useApp();
+  const [g, refreshG, setG] = useGoogleStatus();
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const backupTick = useApp((x) => x.backupTick);
+  useEffect(() => { api.syncQueue().then(setQueue).catch(() => {}); }, [backupTick, s?.storage.kind]);
   if (!s) return null;
+  const signedIn = !!g?.signedIn;
+  const drive = s.storage.kind !== "local";
+  const needsFolderScope = s.storage.kind === "drive_folder" && signedIn && !g?.folderAccess;
   const storageOpts: { value: StorageKind; label: string }[] = [
     { value: "drive_app_data", label: "Drive (hidden)" }, { value: "drive_folder", label: "Drive folder" }, { value: "local", label: "Local / NAS" },
   ];
+  const setKind = (kind: StorageKind) => {
+    if (kind !== "local" && !signedIn) return toast("Sign in with Google first to store snapshots in Drive", "info");
+    saveSettings((x) => ({ ...x, storage: { ...x.storage, kind, location: kind === x.storage.kind ? x.storage.location : null } }));
+  };
+  const signOut = async () => {
+    if (!confirm("Sign out of Google? Games Cloud's access is revoked and backups switch to this device's local folder. Snapshots already in Drive stay there.")) return;
+    try { setG(await api.googleSignOut()); await reloadSettings(); toast("Signed out — backups now stay on this device", "info"); } catch (e) { toast(String(e), "error"); }
+  };
   return (
     <>
       <Section title="Account">
-        <Row icon={<Cloud size={17} />} title="Google account" desc={s.accountMode === "google" ? s.googleEmail ?? "Signed in" : "Not signed in — saves stay on this device or your NAS."}>
-          <div className="flex items-center gap-2">{soon(4)}<Button size="sm" disabled>Sign in with Google</Button></div>
+        <Row icon={<Cloud size={17} />} title="Google account"
+          desc={g && !g.configured ? <span className="text-amber-300/90">{g.configError}</span>
+            : signedIn ? <>Signed in as <span className="text-slate-200">{g?.email ?? s.googleEmail ?? "your Google account"}</span> · tokens are kept in the system keychain</>
+            : "Not signed in — saves stay on this device or your NAS."}>
+          {signedIn ? <Button size="sm" variant="ghost" onClick={signOut}><LogOut size={13} />Sign out</Button>
+            : <GoogleSignInButton size="sm" folderAccess={s.storage.kind === "drive_folder"} onDone={(st) => { setG(st); refreshG(); }} />}
         </Row>
-        <Row icon={<Laptop size={17} />} title="Device name" desc="Shown in the Save Timeline and Sync Pairs.">
+        <Row icon={<Laptop size={17} />} title="Device name" desc="Shown in the Save Timeline, conflicts and Sync Pairs.">
           <Input className="w-56" value={s.deviceName} onChange={(e) => saveSettings((x) => ({ ...x, deviceName: e.target.value }))} />
         </Row>
       </Section>
       <Section title="Storage">
-        <Row icon={<HardDrive size={17} />} title="Where snapshots live" desc="Hidden appDataFolder keeps your Drive clean. Changeable anytime.">
-          <Segmented value={s.storage.kind} options={storageOpts} onChange={(kind) => saveSettings((x) => ({ ...x, storage: { ...x.storage, kind } }))} />
+        <Row icon={<HardDrive size={17} />} title="Where snapshots live" desc={drive
+          ? s.storage.kind === "drive_app_data" ? "Drive's hidden app folder (drive.appdata): invisible in your Drive, removed if you disconnect the app." : "A visible folder Games Cloud creates (drive.file: it can only see files it made)."
+          : "A folder on this device or a mounted NAS share."}>
+          <Segmented value={s.storage.kind} options={storageOpts} onChange={setKind} />
         </Row>
+        {needsFolderScope && (
+          <Row icon={<KeyRound size={17} />} title="Reconnect Google" desc="A visible Drive folder needs one more permission (drive.file). Your hidden-folder backups are unaffected.">
+            <GoogleSignInButton size="sm" variant="secondary" folderAccess label="Reconnect" onDone={(st) => setG(st)} />
+          </Row>
+        )}
         {s.storage.kind !== "drive_app_data" && (
-          <Row title={s.storage.kind === "local" ? "Folder path" : "Drive folder name"} desc={s.storage.kind === "local" ? "Leave empty to use the app data folder." : undefined}>
-            <Input className="w-72" value={s.storage.location ?? ""} placeholder={s.storage.kind === "local" ? "/Volumes/NAS/GamesCloud" : "Games Cloud Saves"}
+          <Row title={s.storage.kind === "local" ? "Folder path" : "Drive folder name"} desc={s.storage.kind === "local" ? "Leave empty to use the app data folder." : "Created in My Drive if it doesn't exist."}>
+            <Input className="w-72" value={s.storage.location ?? ""} placeholder={s.storage.kind === "local" ? "/Volumes/NAS/GamesCloud" : "Games Cloud"}
               onChange={(e) => saveSettings((x) => ({ ...x, storage: { ...x.storage, location: e.target.value || null } }))} />
           </Row>
         )}
-        <Row icon={<RefreshCw size={17} />} title="Sync frequency" desc="Background sync interval. Saves also sync when a game exits.">
+        <Row icon={<RefreshCw size={17} />} title="Sync frequency" desc="Background sync interval. Saves are also backed up when a game exits.">
           <Segmented value={String(s.storage.syncIntervalMinutes)} onChange={(v) => saveSettings((x) => ({ ...x, storage: { ...x.storage, syncIntervalMinutes: Number(v) } }))}
             options={[{ value: "5", label: "5m" }, { value: "15", label: "15m" }, { value: "60", label: "1h" }, { value: "0", label: "On exit only" }]} />
         </Row>
+        {drive && (
+          <Row icon={<CloudUpload size={17} />} title="Sync now"
+            desc={queue.length ? <span className="text-amber-200/90">{queue.length} backup{queue.length === 1 ? "" : "s"} waiting in the offline queue — see Sync Activity</span> : "Upload queued backups and pull newer saves from your other devices."}>
+            <Button size="sm" variant="secondary" disabled={syncing || needsFolderScope} onClick={syncNow}>
+              {syncing ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}{syncing ? "Syncing…" : "Sync now"}
+            </Button>
+          </Row>
+        )}
       </Section>
       <AboutSection />
     </>
@@ -125,20 +168,8 @@ function AboutSection() {
 
 function PairsTab() {
   const s = useApp((x) => x.settings);
-  return (
-    <>
-      <Section title="This device">
-        <Row icon={<MonitorSmartphone size={17} />} title={s?.deviceName ?? ""} desc={<span className="font-mono text-[11px]">{s?.deviceId}</span>}>
-          <Pill tone="good">This device</Pill>
-        </Row>
-      </Section>
-      <Section title="Paired devices">
-        <Row icon={<Link2 size={17} />} title="No paired devices" desc="Link a Mac and a Windows PC to cross-save games like Stardew Valley, with Wine bottle path mapping and dry-run preview.">
-          <div className="flex items-center gap-2">{soon(4)}<Button size="sm" disabled>Pair device</Button></div>
-        </Row>
-      </Section>
-    </>
-  );
+  const [g] = useGoogleStatus();
+  return <SyncPairs cloudReady={!!g?.signedIn && s?.storage.kind !== "local"} />;
 }
 
 function WineTab() {

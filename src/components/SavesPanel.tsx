@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, pickPath, pickSavePath } from "../lib/api";
 import { formatBytes, formatPlaytime, timeAgo, useApp } from "../lib/store";
 import type { Detection, Game, GamePath, PathKind, Snapshot } from "../lib/types";
+import { CloudPill } from "./SyncBadge";
 import { Modal } from "./Modal";
 import { Button, Card, Input, Pill, Segmented, Toggle } from "./ui";
 
@@ -195,6 +196,7 @@ function TimelineItem({ snap, latest, onRestore, onChanged }: { snap: Snapshot; 
               {snap.kind === "safety" && <Pill tone="warn">Safety</Pill>}
               {snap.tag && snap.kind !== "safety" && <Pill>Kept</Pill>}
               {snap.encrypted && <Lock size={12} className="text-accent2-300" aria-label="Encrypted" />}
+              <CloudPill state={snap.cloud} device={snap.deviceName} />
             </div>
           )}
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted">

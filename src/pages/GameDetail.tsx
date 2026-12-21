@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { motion } from "framer-motion";
-import { ArrowLeft, Clock, FileText, Image, Play, Square, Star, Trash2, TriangleAlert, Wine } from "lucide-react";
+import { ArrowLeft, Clock, FileText, GitCompare, Image, Play, Square, Star, Trash2, TriangleAlert, Wine } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ArtworkPicker } from "../components/ArtworkPicker";
 import { Art, fallbackBackground } from "../components/Artwork";
@@ -11,7 +11,7 @@ import { SavesPanel } from "../components/SavesPanel";
 import { Button, Card, Pill, Segmented } from "../components/ui";
 import { api } from "../lib/api";
 import { formatDuration, formatPlaytime, timeAgo, useApp } from "../lib/store";
-import type { PlaySession } from "../lib/types";
+import type { Attention, PlaySession } from "../lib/types";
 
 export function GameDetail() {
   const { games, gameId, running, prevView, setView, launch, stop, toggleFavorite, deleteGame } = useApp();
@@ -75,6 +75,7 @@ export function GameDetail() {
       </div>
 
       <div className="space-y-6 px-8 pb-10 pt-2">
+        {(game.syncStatus === "conflict" || game.syncStatus === "error") && <AttentionBanner gameId={game.id} conflict={game.syncStatus === "conflict"} />}
         <div className="grid grid-cols-3 gap-4">
           <Stat label="Playtime" value={formatPlaytime(game.playtimeSeconds)} />
           <Stat label="Last played" value={timeAgo(game.lastPlayedAt)} />
@@ -128,6 +129,24 @@ export function GameDetail() {
         <pre className="max-h-96 select-text overflow-auto whitespace-pre-wrap break-all rounded-xl bg-black/40 p-3 font-mono text-[11px] leading-relaxed text-slate-300">{log?.text}</pre>
       </Modal>
     </div>
+  );
+}
+
+function AttentionBanner({ gameId, conflict }: { gameId: string; conflict: boolean }) {
+  const openAttention = useApp((x) => x.openAttention);
+  const [att, setAtt] = useState<Attention | null>(null);
+  const syncStatus = useApp((x) => x.games.find((g) => g.id === gameId)?.syncStatus);
+  useEffect(() => { api.cloudAttention(gameId).then(setAtt).catch(() => setAtt(null)); }, [gameId, syncStatus]);
+  if (!att && !conflict) return null;
+  return (
+    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
+      className={clsx("flex items-center gap-3 rounded-2xl px-5 py-3.5 text-sm ring-1", conflict ? "bg-rose-500/10 text-rose-100 ring-rose-400/30" : "bg-amber-400/10 text-amber-100 ring-amber-400/25")}>
+      {conflict ? <GitCompare size={17} className="shrink-0 text-rose-300" /> : <TriangleAlert size={17} className="shrink-0 text-amber-300" />}
+      <span className="min-w-0 flex-1">{att?.message ?? "Saves changed on two devices."}</span>
+      <Button size="sm" variant={conflict ? "primary" : "secondary"} onClick={() => openAttention(gameId)}>
+        {att?.kind === "needs_key" ? "Import key" : att?.kind === "needs_mapping" ? "Fix" : "Resolve"}
+      </Button>
+    </motion.div>
   );
 }
 

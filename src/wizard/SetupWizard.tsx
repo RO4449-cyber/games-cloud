@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, Input, Pill, Segmented, Toggle } from "../components/ui";
+import { GoogleSignInButton, useGoogleStatus } from "../components/CloudDialogs";
 import { ScanResults } from "../pages/Settings";
 import { api } from "../lib/api";
 import { useApp } from "../lib/store";
@@ -147,8 +148,7 @@ function WelcomeStep({ draft, patch, onNext }: StepProps & { onNext: () => void 
         </div>
       </div>
       <div className="space-y-3">
-        <Choice selected={draft.accountMode === "google"} disabled onClick={() => {}} icon={<Cloud size={18} />} title="Sign in with Google"
-          desc="Back up saves to Google Drive and restore your whole library on a new machine." badge={<Pill tone="info">Phase 4</Pill>} />
+        <GoogleChoice draft={draft} patch={patch} />
         <Choice selected={draft.accountMode === "offline"} onClick={() => patch((s) => ({ ...s, accountMode: "offline", storage: { ...s.storage, kind: "local" } }))}
           icon={<CloudOff size={18} />} title="Continue offline" desc="No account needed. Keep snapshots on this device or a NAS — connect Google Drive later in Settings." />
       </div>
@@ -159,6 +159,28 @@ function WelcomeStep({ draft, patch, onNext }: StepProps & { onNext: () => void 
         </label>
         <Button variant="primary" size="lg" onClick={onNext} disabled={!draft.deviceName.trim()}>Get started<ArrowRight size={16} /></Button>
       </div>
+    </div>
+  );
+}
+
+/** Sign in right from the wizard; the draft follows the account state. */
+function GoogleChoice({ draft, patch }: StepProps) {
+  const [g, , setG] = useGoogleStatus();
+  const signedIn = !!g?.signedIn;
+  const select = () => patch((s) => ({ ...s, accountMode: "google", googleEmail: g?.email ?? s.googleEmail, storage: { ...s.storage, kind: s.storage.kind === "local" ? "drive_app_data" : s.storage.kind } }));
+  return (
+    <div className="relative">
+      <Choice selected={draft.accountMode === "google"} disabled={!signedIn} onClick={select} icon={<Cloud size={18} />} title="Sign in with Google"
+        desc={signedIn ? `Signed in as ${g?.email ?? "your Google account"}. Saves go to Google Drive and follow you to every device.` : g && !g.configured ? g.configError ?? "" : "Back up saves to Google Drive and restore your whole library on a new machine."}
+        badge={signedIn ? <Pill tone="good">Connected</Pill> : undefined} />
+      {!signedIn && g?.configured && (
+        <div className="absolute right-4 top-1/2 -translate-y-1/2">
+          <GoogleSignInButton size="sm" onDone={(st) => {
+            setG(st);
+            patch((s) => ({ ...s, accountMode: "google", googleEmail: st.email, storage: { ...s.storage, kind: "drive_app_data" } }));
+          }} />
+        </div>
+      )}
     </div>
   );
 }
@@ -177,6 +199,7 @@ function StorageStep({ draft, patch }: StepProps) {
         <Choice selected={draft.storage.kind === "local"} onClick={() => set("local")} icon={<HardDrive size={18} />}
           title="Local folder or NAS" desc="Any folder or mounted network share." />
       </div>
+      {draft.storage.kind === "drive_folder" && <FolderAccess />}
       {draft.storage.kind === "local" && (
         <motion.label initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="mt-4 block space-y-1.5">
           <span className="text-xs font-medium text-muted">Folder path <span className="text-slate-600">(empty = app data folder)</span></span>
@@ -185,6 +208,19 @@ function StorageStep({ draft, patch }: StepProps) {
         </motion.label>
       )}
     </>
+  );
+}
+
+/** A visible Drive folder needs the drive.file permission on top of the app folder. */
+function FolderAccess() {
+  const [g, , setG] = useGoogleStatus();
+  if (!g?.signedIn || g.folderAccess) return null;
+  return (
+    <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
+      className="mt-4 flex items-center gap-3 rounded-2xl bg-accent-400/[0.06] px-4 py-3 text-xs text-muted ring-1 ring-accent-400/20">
+      <span className="flex-1">A visible folder needs one more Google permission: access to files Games Cloud creates (drive.file).</span>
+      <GoogleSignInButton size="sm" variant="secondary" folderAccess label="Allow" onDone={setG} />
+    </motion.div>
   );
 }
 

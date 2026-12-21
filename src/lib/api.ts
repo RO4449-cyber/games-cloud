@@ -8,6 +8,8 @@ import type {
   StorageInfo, VaultStatus, VerifyReport,
   AppInfo, Bottle, DiscoveredApp, EnvScan, Game, GameExited, GameUpdate, NewGame, PlaySession, RunningInfo, SecretName,
   SecretStatus, Settings, SgdbGame,
+  Attention, CloudGame, DeviceInfo, DryRun, GameSync, GoogleStatus, Mapping, MappingSuggestion, Pair, QueueItem, QueueReport, Resolution,
+  RootSuggestion, SyncReport,
 } from "./types";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -61,9 +63,28 @@ export const api = {
   scanLibraries: () => call<ScanReport>("scan_libraries"),
   scanIgnoredCount: () => call<number>("scan_ignored_count"),
   clearScanIgnores: () => call<void>("clear_scan_ignores"),
+  // Phase 4
+  googleStatus: () => call<GoogleStatus>("google_status"),
+  googleSignIn: (folderAccess: boolean) => call<GoogleStatus>("google_sign_in", { folderAccess }),
+  googleCancelSignIn: () => call<void>("google_cancel_sign_in"),
+  googleSignOut: () => call<GoogleStatus>("google_sign_out"),
+  syncNow: () => call<SyncReport>("sync_now"),
+  syncQueue: () => call<QueueItem[]>("sync_queue"),
+  retryQueue: () => call<QueueReport>("sync_retry_queue"),
+  cloudAttention: (gameId: string) => call<Attention | null>("cloud_attention", { gameId }),
+  resolveConflict: (gameId: string, choice: Resolution) => call<GameSync>("resolve_conflict", { gameId, choice }),
+  listDevices: () => call<DeviceInfo[]>("list_devices"),
+  listPairs: () => call<Pair[]>("list_pairs"),
+  createPair: (deviceId: string) => call<Pair[]>("create_pair", { deviceId }),
+  deletePair: (pairId: string) => call<Pair[]>("delete_pair", { pairId }),
+  sharePairGame: (pairId: string, gameId: string, cloudKey: string | null, mapping: Mapping) => call<Pair[]>("share_pair_game", { pairId, gameId, cloudKey, mapping }),
+  unsharePairGame: (pairId: string, gameId: string) => call<Pair[]>("unshare_pair_game", { pairId, gameId }),
+  cloudGames: () => call<CloudGame[]>("cloud_games"),
+  suggestPairMapping: (gameId: string, deviceId: string, cloudKey: string | null) => call<MappingSuggestion>("suggest_pair_mapping", { gameId, deviceId, cloudKey }),
+  dryRunPair: (gameId: string, deviceId: string, cloudKey: string | null, mapping: Mapping) => call<DryRun>("dry_run_pair", { gameId, deviceId, cloudKey, mapping }),
 };
 
-export type Events = { "game://started": RunningInfo; "game://exited": GameExited; "backup://done": BackupDone; "library://scanned": ScanReport; "library://artwork": Game; "tray://sync-now": null };
+export type Events = { "game://started": RunningInfo; "game://exited": GameExited; "backup://done": BackupDone; "library://scanned": ScanReport; "library://artwork": Game; "tray://sync-now": null; "sync://done": SyncReport; "sync://queue": unknown };
 
 /** Subscribe to a backend event. Returns an unsubscribe function. */
 export function on<K extends keyof Events>(event: K, cb: (payload: Events[K]) => void): () => void {
@@ -99,7 +120,7 @@ function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
 
 const mockBus = new EventTarget();
 const emit = (event: keyof Events, detail: unknown) => mockBus.dispatchEvent(new CustomEvent(event, { detail }));
-const LS = { settings: "gc.mock.settings", games: "gc.mock.games", secrets: "gc.mock.secrets", sessions: "gc.mock.sessions", paths: "gc.mock.paths", snaps: "gc.mock.snaps", vault: "gc.mock.vault", manifest: "gc.mock.manifest", ignores: "gc.mock.ignores" };
+const LS = { settings: "gc.mock.settings", games: "gc.mock.games", secrets: "gc.mock.secrets", sessions: "gc.mock.sessions", paths: "gc.mock.paths", snaps: "gc.mock.snaps", vault: "gc.mock.vault", manifest: "gc.mock.manifest", ignores: "gc.mock.ignores", google: "gc.mock.google", attention: "gc.mock.attention", pairs: "gc.mock.pairs", seeded: "gc.mock.seeded" };
 const running = new Map<string, { info: RunningInfo; timer: number; started: number; stop?: () => void }>();
 
 function defaults(): Settings {
@@ -136,9 +157,17 @@ function mockSnapshot(g: Game, kind: Snapshot["kind"], tag: string | null): Snap
   return {
     id: crypto.randomUUID(), gameId: g.id, createdAt: new Date().toISOString(), deviceName: read<Settings | null>(LS.settings, null)?.deviceName ?? "Browser",
     tag, kind, playtimeSeconds: g.playtimeSeconds, sizeBytes: size, archiveBytes: Math.round(size * 0.28), fileCount: 3 + Math.floor(Math.random() * 6),
-    sha256: hex, encrypted: enc, provider: "local",
+    sha256: hex, encrypted: enc, provider: mockCloud() ? "gdrive" : "local", cloud: mockCloud() && kind !== "safety" ? "queued" : "local",
   };
 }
+
+const mockCloud = () => (read<Settings | null>(LS.settings, null)?.storage.kind ?? "local") !== "local";
+const PC: DeviceInfo = { id: "mock-pc", name: "Gaming PC", platform: "windows", isSelf: false, lastSeen: new Date(Date.now() - 3600_000).toISOString(), paired: false };
+const slug = (n: string) => n.replace(/\W+/g, "");
+const remoteRoots = (name: string): RootSuggestion[] => [
+  { remotePathId: "pc-save", remotePath: `C:\\Users\\Player\\AppData\\Roaming\\${slug(name)}\\Saves`, kind: "save", hasFiles: true, localPath: null, confidence: 0, reason: "No matching folder here — choose one" },
+  { remotePathId: "pc-cfg", remotePath: `C:\\Users\\Player\\AppData\\Roaming\\${slug(name)}\\startup_preferences`, kind: "config", hasFiles: true, localPath: null, confidence: 0, reason: "Config folders stay separate by default" },
+];
 
 function mockGame(g: NewGame): Game {
   return {
@@ -163,6 +192,8 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
   await new Promise((r) => setTimeout(r, 80));
   // Older mock data may lack Phase 2 fields.
   const games = read<Game[]>(LS.games, []).map((g) => ({ ...mockGame({ name: g.name, source: g.source }), ...g }));
+  // Snapshots stored before Phase 4 lack the cloud state.
+  write(LS.snaps, read<Snapshot[]>(LS.snaps, []).map((x) => ({ ...x, cloud: x.cloud ?? "local" })));
   const sessions = read<PlaySession[]>(LS.sessions, []);
   const saveGame = (g: Game) => write(LS.games, games.map((x) => (x.id === g.id ? g : x)));
   const find = (id: unknown) => {
@@ -361,7 +392,7 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
       if (!a.force && paths.some((p) => !p.exists)) return { status: "blocked", warnings: [`Save location missing: ${paths.find((p) => !p.exists)!.path}`] } as T;
       const snap = mockSnapshot(find(a.gameId), "manual", (a.tag as string) || null);
       write(LS.snaps, [snap, ...read<Snapshot[]>(LS.snaps, [])]);
-      write(LS.games, read<Game[]>(LS.games, []).map((x) => (x.id === a.gameId ? { ...x, lastBackupAt: snap.createdAt, syncStatus: "synced" } : x)));
+      write(LS.games, read<Game[]>(LS.games, []).map((x) => (x.id === a.gameId ? { ...x, lastBackupAt: snap.createdAt, syncStatus: snap.cloud === "queued" ? "queued" : "synced" } : x)));
       return { status: "created", snapshot: snap, verified: true, pruned: 0 } as T;
     }
     case "list_snapshots":
@@ -394,8 +425,12 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
       const n = read<Snapshot[]>(LS.snaps, []).length;
       return { checked: n, ok: n, failed: [] } satisfies VerifyReport as T;
     }
-    case "storage_info":
-      return { provider: "local", location: "~/Library/Application Support/com.gamescloud.desktop/vault" } satisfies StorageInfo as T;
+    case "storage_info": {
+      const st = read<Settings>(LS.settings, defaults()).storage;
+      if (st.kind === "drive_app_data") return { provider: "gdrive", location: "Google Drive (hidden app folder)" } as T;
+      if (st.kind === "drive_folder") return { provider: "gdrive", location: `Google Drive › ${st.location?.trim() || "Games Cloud"}` } as T;
+      return { provider: "local", location: st.location || "~/Library/Application Support/com.gamescloud.desktop/vault" } satisfies StorageInfo as T;
+    }
     case "vault_status": {
       const k = localStorage.getItem(LS.vault);
       return { hasKey: !!k, fingerprint: k ? k.slice(6, 14) : null } satisfies VaultStatus as T;
@@ -411,6 +446,148 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
       const k = localStorage.getItem(LS.vault);
       if (!k) throw "No Vault Key in the keychain";
       return k as T;
+    }
+    // ---- Phase 4 mock: a pretend Google account, a "Gaming PC" and one seeded conflict.
+    case "google_status": {
+      const g = read<{ email: string; folderAccess: boolean } | null>(LS.google, null);
+      return { configured: true, configError: null, signedIn: !!g, email: g?.email ?? null, folderAccess: !!g?.folderAccess } satisfies GoogleStatus as T;
+    }
+    case "google_sign_in": {
+      await new Promise((r) => setTimeout(r, 1400));
+      const g = { email: "player@gmail.com", folderAccess: !!a.folderAccess || !!read<{ folderAccess: boolean } | null>(LS.google, null)?.folderAccess };
+      write(LS.google, g);
+      const st = read<Settings>(LS.settings, defaults());
+      write(LS.settings, { ...st, accountMode: "google", googleEmail: g.email });
+      return { configured: true, configError: null, signedIn: true, email: g.email, folderAccess: g.folderAccess } as T;
+    }
+    case "google_cancel_sign_in":
+      return undefined as T;
+    case "google_sign_out": {
+      localStorage.removeItem(LS.google);
+      const st = read<Settings>(LS.settings, defaults());
+      write(LS.settings, { ...st, accountMode: "offline", googleEmail: null, storage: { ...st.storage, kind: "local", location: null } });
+      return { configured: true, configError: null, signedIn: false, email: null, folderAccess: false } as T;
+    }
+    case "sync_now": {
+      if (!mockCloud()) throw "Cloud sync needs Google Drive storage — choose it in Settings → Account & Cloud";
+      await new Promise((r) => setTimeout(r, 1100));
+      const snaps = read<Snapshot[]>(LS.snaps, []);
+      const uploaded = snaps.filter((x) => x.cloud === "queued").length;
+      write(LS.snaps, snaps.map((x) => (x.cloud === "queued" ? { ...x, cloud: "uploaded" } : x)));
+      const withSaves = games.filter((g) => read<GamePath[]>(LS.paths, []).some((p) => p.gameId === g.id && p.kind === "save"));
+      const att = read<Record<string, Attention>>(LS.attention, {});
+      // First sync: the "Gaming PC" also played the first game → conflict.
+      if (withSaves[0] && !localStorage.getItem(LS.seeded)) {
+        localStorage.setItem(LS.seeded, "1");
+        const g = withSaves[0];
+        att[g.id] = {
+          kind: "conflict", message: `${read<Settings>(LS.settings, defaults()).deviceName} and Gaming PC both changed these saves since they last synced`, keyFingerprint: null,
+          local: { deviceName: read<Settings>(LS.settings, defaults()).deviceName, modifiedAt: new Date(Date.now() - 20 * 60_000).toISOString(), playtimeSeconds: g.playtimeSeconds + 7200, sizeBytes: 1_284_000, snapshotId: null },
+          cloud: { deviceName: "Gaming PC", modifiedAt: new Date(Date.now() - 95 * 60_000).toISOString(), playtimeSeconds: g.playtimeSeconds + 5400, sizeBytes: 1_196_000, snapshotId: "pc-snap" },
+        };
+        write(LS.attention, att);
+      }
+      write(LS.games, games.map((g) => (withSaves.some((w) => w.id === g.id) ? { ...g, syncStatus: att[g.id] ? (att[g.id].kind === "conflict" ? "conflict" : "error") : "synced" } : g)));
+      const rep: SyncReport = {
+        devices: 2,
+        queue: { uploaded, failed: 0, remaining: 0, offline: false, conflicts: [] },
+        games: withSaves.map((g) => ({ gameId: g.id, gameName: g.name, state: att[g.id] ? "conflict" : "in_sync", action: att[g.id]?.kind ?? "unchanged", detail: null })),
+      };
+      setTimeout(() => emit("sync://done", rep), 0);
+      return rep as T;
+    }
+    case "sync_queue": {
+      const names = Object.fromEntries(games.map((g) => [g.id, g.name]));
+      return read<Snapshot[]>(LS.snaps, []).filter((x) => x.cloud === "queued").map((x, i) => ({
+        id: `q-${x.id}`, gameId: x.gameId, gameName: names[x.gameId] ?? "Removed game", snapshotId: x.id, status: i === 0 ? "failed" : "pending",
+        attempts: i === 0 ? 2 : 0, lastError: i === 0 ? "Network error: offline" : null, nextAttemptAt: i === 0 ? new Date(Date.now() + 60_000).toISOString() : null,
+        createdAt: x.createdAt, archiveBytes: x.archiveBytes,
+      } satisfies QueueItem)) as T;
+    }
+    case "sync_retry_queue": {
+      await new Promise((r) => setTimeout(r, 700));
+      const snaps = read<Snapshot[]>(LS.snaps, []);
+      const n = snaps.filter((x) => x.cloud === "queued").length;
+      write(LS.snaps, snaps.map((x) => (x.cloud === "queued" ? { ...x, cloud: "uploaded" } : x)));
+      write(LS.games, games.map((g) => (g.syncStatus === "queued" ? { ...g, syncStatus: "synced" } : g)));
+      return { uploaded: n, failed: 0, remaining: 0, offline: false, conflicts: [] } satisfies QueueReport as T;
+    }
+    case "cloud_attention":
+      return (read<Record<string, Attention>>(LS.attention, {})[a.gameId as string] ?? null) as T;
+    case "resolve_conflict": {
+      await new Promise((r) => setTimeout(r, 900));
+      const att = read<Record<string, Attention>>(LS.attention, {});
+      delete att[a.gameId as string];
+      write(LS.attention, att);
+      saveGame({ ...find(a.gameId), syncStatus: "synced" });
+      return { gameId: String(a.gameId), gameName: find(a.gameId).name, state: a.choice === "use_cloud" ? "remote_ahead" : "local_ahead", action: a.choice === "use_cloud" ? "restored" : "uploaded", detail: null } satisfies GameSync as T;
+    }
+    case "list_devices": {
+      const st = read<Settings>(LS.settings, defaults());
+      const me: DeviceInfo = { id: st.deviceId, name: st.deviceName, platform: "macos", isSelf: true, lastSeen: new Date().toISOString(), paired: false };
+      if (!read(LS.google, null)) return [me] as T;
+      return [me, { ...PC, paired: read<Pair[]>(LS.pairs, []).length > 0 }] as T;
+    }
+    case "list_pairs":
+      return read<Pair[]>(LS.pairs, []) as T;
+    case "create_pair": {
+      const pairs = read<Pair[]>(LS.pairs, []);
+      if (!pairs.length) pairs.push({ id: crypto.randomUUID(), device: { ...PC, paired: true }, createdAt: new Date().toISOString(), games: [] });
+      write(LS.pairs, pairs);
+      return pairs as T;
+    }
+    case "delete_pair": {
+      const pairs = read<Pair[]>(LS.pairs, []).filter((p) => p.id !== a.pairId);
+      write(LS.pairs, pairs);
+      return pairs as T;
+    }
+    case "share_pair_game": {
+      const m = a.mapping as Mapping;
+      for (const v of Object.values(m.roots)) if (!v.startsWith("/") && !v.startsWith("~") && !/^[A-Za-z]:\\/.test(v)) throw `'${v}' isn't a full folder path`;
+      const g = find(a.gameId);
+      const pairs = read<Pair[]>(LS.pairs, []).map((p) => p.id !== a.pairId ? p : {
+        ...p, games: [...p.games.filter((x) => x.gameId !== g.id), { gameId: g.id, gameName: g.name, cloudKey: (a.cloudKey as string) || `name:${g.name.toLowerCase()}`, mapping: m }],
+      });
+      write(LS.pairs, pairs);
+      return pairs as T;
+    }
+    case "unshare_pair_game": {
+      const pairs = read<Pair[]>(LS.pairs, []).map((p) => (p.id === a.pairId ? { ...p, games: p.games.filter((x) => x.gameId !== a.gameId) } : p));
+      write(LS.pairs, pairs);
+      return pairs as T;
+    }
+    case "cloud_games":
+      return games.map((g) => ({ key: `name:${g.name.toLowerCase()}`, name: g.name, devices: ["Gaming PC"] })) satisfies CloudGame[] as T;
+    case "suggest_pair_mapping": {
+      await new Promise((r) => setTimeout(r, 400));
+      const g = find(a.gameId);
+      const local = read<GamePath[]>(LS.paths, []).filter((p) => p.gameId === g.id);
+      const roots = remoteRoots(g.name).map((r) => {
+        const last = r.remotePath.split("\\").slice(-2).join("/").toLowerCase();
+        const hit = local.find((l) => l.kind === r.kind && l.path.toLowerCase().endsWith(last));
+        const only = r.kind === "save" && local.filter((l) => l.kind === "save").length === 1 ? local.find((l) => l.kind === "save") : undefined;
+        return hit ? { ...r, localPath: hit.path, confidence: 0.9, reason: "Same last 2 folders" } : only ? { ...r, localPath: only.path, confidence: 0.7, reason: "Only save folder on each device" } : r;
+      });
+      return { snapshotId: "pc-snap", deviceName: "Gaming PC", createdAt: new Date(Date.now() - 95 * 60_000).toISOString(), roots } satisfies MappingSuggestion as T;
+    }
+    case "dry_run_pair": {
+      await new Promise((r) => setTimeout(r, 500));
+      const g = find(a.gameId);
+      const m = a.mapping as Mapping;
+      const plans = remoteRoots(g.name).map((r) => {
+        const localPath = m.roots[r.remotePathId] ?? null;
+        const skipped = r.kind === "config" && !m.includeConfigs ? "Config folders aren't synced unless you include them" : !localPath ? "Not mapped to a folder here" : null;
+        const files = skipped ? [] : r.kind === "save"
+          ? [{ rel: "Farm_1/Farm_1", action: "overwrite", size: 1_190_000 }, { rel: "Farm_1/SaveGameInfo", action: "overwrite", size: 4_200 }, { rel: "Farm_2/Farm_2", action: "create", size: 880_000 }, { rel: "Farm_1/Farm_1_old", action: "unchanged", size: 1_100_000 }, { rel: "notes.txt", action: "remove", size: 0 }]
+          : [{ rel: "startup_preferences", action: "overwrite", size: 2_100 }];
+        return { remotePath: r.remotePath, kind: r.kind, localPath, skipped, files } as DryRun["roots"][number];
+      });
+      const all = plans.flatMap((p) => p.files);
+      const count = (k: string) => all.filter((f) => f.action === k).length;
+      return {
+        snapshotId: "pc-snap", deviceName: "Gaming PC", createdAt: new Date(Date.now() - 95 * 60_000).toISOString(), roots: plans,
+        create: count("create"), overwrite: count("overwrite"), unchanged: count("unchanged"), remove: count("remove"), ready: plans.every((p) => p.skipped !== "Not mapped to a folder here"),
+      } satisfies DryRun as T;
     }
     case "vault_import": {
       const t = String(a.text).trim();

@@ -1,11 +1,18 @@
 mod backup;
 mod commands;
+mod cloud;
+mod cloud_cmds;
 mod db;
+mod drive;
+#[cfg(test)]
+mod fake_drive;
 mod error;
 mod games;
 mod launcher;
 mod ludusavi;
 mod metadata;
+mod oauth;
+mod pairs;
 mod scanner;
 mod secrets;
 mod savepaths;
@@ -55,6 +62,7 @@ pub fn run() {
             });
 
             tray::build(app.handle())?;
+            cloud_cmds::start_worker(app.handle());
 
             // Pick up newly installed store games in the background.
             if s.onboarding_complete && s.library.auto_scan_on_startup {
@@ -127,6 +135,24 @@ pub fn run() {
             commands::import_save_zip,
             commands::verify_snapshots,
             commands::storage_info,
+            cloud_cmds::google_status,
+            cloud_cmds::google_sign_in,
+            cloud_cmds::google_cancel_sign_in,
+            cloud_cmds::google_sign_out,
+            cloud_cmds::sync_now,
+            cloud_cmds::sync_queue,
+            cloud_cmds::sync_retry_queue,
+            cloud_cmds::cloud_attention,
+            cloud_cmds::resolve_conflict,
+            cloud_cmds::list_devices,
+            cloud_cmds::list_pairs,
+            cloud_cmds::create_pair,
+            cloud_cmds::delete_pair,
+            cloud_cmds::share_pair_game,
+            cloud_cmds::unshare_pair_game,
+            cloud_cmds::cloud_games,
+            cloud_cmds::suggest_pair_mapping,
+            cloud_cmds::dry_run_pair,
             commands::vault_status,
             commands::vault_generate,
             commands::vault_export,

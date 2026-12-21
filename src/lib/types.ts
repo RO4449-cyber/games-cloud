@@ -149,6 +149,8 @@ export interface Snapshot {
   sha256: string;
   encrypted: boolean;
   provider: string;
+  /** remote = another device's · uploaded · queued (offline queue) · local */
+  cloud: "remote" | "uploaded" | "queued" | "local";
 }
 
 export interface ActivityItem extends Snapshot { gameName: string }
@@ -170,3 +172,36 @@ export interface StorageInfo { provider: string; location: string }
 // ---------------------------------------------------------------- Phase 3.5: store library scan
 
 export interface ScanReport { found: number; added: Game[]; matched: number; ignored: number; steam: number; gog: number; epic: number }
+
+// ---------------------------------------------------------------- Phase 4: Google, sync, pairs
+
+export interface GoogleStatus { configured: boolean; configError: string | null; signedIn: boolean; email: string | null; folderAccess: boolean }
+
+export interface Side { deviceName: string; modifiedAt: string | null; playtimeSeconds: number; sizeBytes: number; snapshotId: string | null }
+export interface Attention { kind: "conflict" | "needs_mapping" | "needs_key"; message: string; local: Side | null; cloud: Side | null; keyFingerprint: string | null }
+
+export type SyncState = "in_sync" | "local_only" | "local_ahead" | "remote_ahead" | "conflict";
+export interface GameSync { gameId: string; gameName: string; state: SyncState; action: string; detail: string | null }
+export interface QueueReport { uploaded: number; failed: number; remaining: number; offline: boolean; conflicts: string[] }
+export interface SyncReport { games: GameSync[]; queue: QueueReport; devices: number }
+export interface QueueItem {
+  id: string; gameId: string; gameName: string; snapshotId: string; status: "pending" | "running" | "failed"; attempts: number;
+  lastError: string | null; nextAttemptAt: string | null; createdAt: string; archiveBytes: number;
+}
+export type Resolution = "keep_local" | "use_cloud";
+
+export interface DeviceInfo { id: string; name: string; platform: string; isSelf: boolean; lastSeen: string | null; paired: boolean }
+export interface Mapping { roots: Record<string, string>; includeConfigs: boolean }
+export interface SharedGame { gameId: string; gameName: string; cloudKey: string; mapping: Mapping }
+export interface Pair { id: string; device: DeviceInfo; createdAt: string; games: SharedGame[] }
+export interface CloudGame { key: string; name: string; devices: string[] }
+export interface RootSuggestion {
+  remotePathId: string; remotePath: string; kind: PathKind; hasFiles: boolean; localPath: string | null; confidence: number; reason: string;
+}
+export interface MappingSuggestion { snapshotId: string; deviceName: string; createdAt: string; roots: RootSuggestion[] }
+export interface FileAction { rel: string; action: "create" | "overwrite" | "unchanged" | "remove"; size: number }
+export interface RootPlan { remotePath: string; kind: PathKind; localPath: string | null; skipped: string | null; files: FileAction[] }
+export interface DryRun {
+  snapshotId: string; deviceName: string; createdAt: string; roots: RootPlan[];
+  create: number; overwrite: number; unchanged: number; remove: number; ready: boolean;
+}

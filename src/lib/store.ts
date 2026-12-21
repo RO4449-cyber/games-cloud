@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, on } from "./api";
-import type { ScanReport, AppInfo, Game, GameExited, GameUpdate, NewGame, RunningInfo, Settings } from "./types";
+import type { ScanReport, AppInfo, Game, GameExited, GameUpdate, NewGame, RunningInfo, Settings, SyncReport } from "./types";
 
 export type View = "library" | "favorites" | "recent" | "activity" | "doctor" | "settings" | "game";
 
@@ -41,6 +41,16 @@ interface AppStore {
   dismissCrash: () => void;
   toast: (text: string, tone?: Toast["tone"]) => void;
   dropToast: (id: number) => void;
+  /** Cloud sync in progress (Sync Now). */
+  syncing: boolean;
+  syncNow: () => Promise<void>;
+  /** Game whose conflict / needs-attention dialog is open. */
+  attentionGameId: string | null;
+  openAttention: (gameId: string | null) => void;
+  reloadSettings: () => Promise<void>;
+  /** Settings tab to show when Settings opens next (deep links). */
+  settingsTab: string | null;
+  openSettings: (tab: string) => void;
 }
 
 let unsubscribers: (() => void)[] = [];
@@ -104,6 +114,10 @@ export const useApp = create<AppStore>((set, get) => ({
       }),
       // SteamGridDB art arriving for freshly scanned games.
       on("library://artwork", (g) => set({ games: get().games.map((x) => (x.id === g.id ? g : x)) })),
+      on("sync://done", async () => set({ syncing: false, games: await api.listGames(), backupTick: get().backupTick + 1 })),
+      on("sync://queue", async () => set({ games: await api.listGames(), backupTick: get().backupTick + 1 })),
+      // Menu bar / tray "Sync Now" is handled by the Rust worker; reflect it here.
+      on("tray://sync-now", () => set({ syncing: true })),
       on("backup://done", async (d) => {
         set({ games: await api.listGames(), backupTick: get().backupTick + 1 });
         const o = d.outcome;
@@ -172,7 +186,40 @@ export const useApp = create<AppStore>((set, get) => ({
     setTimeout(() => get().dropToast(id), tone === "error" ? 6000 : 4000);
   },
   dropToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  syncing: false,
+  syncNow: async () => {
+    if (get().syncing) return;
+    set({ syncing: true });
+    try {
+      reportSync(await api.syncNow());
+    } catch (e) {
+      get().toast(String(e), "error");
+    } finally {
+      set({ syncing: false, games: await api.listGames().catch(() => get().games), backupTick: get().backupTick + 1 });
+    }
+  },
+  attentionGameId: null,
+  openAttention: (attentionGameId) => set({ attentionGameId }),
+  reloadSettings: async () => set({ settings: await api.getSettings() }),
+  settingsTab: null,
+  openSettings: (tab) => set({ settingsTab: tab, view: "settings" }),
 }));
+
+/** Summarise a sync in one toast; conflicts and needed actions get their own. */
+function reportSync(rep: SyncReport) {
+  const { toast } = useApp.getState();
+  if (rep.queue.offline) return toast(`Offline — ${rep.queue.remaining} backup${rep.queue.remaining === 1 ? "" : "s"} queued, will upload when you're back online`, "info");
+  const by = (a: string) => rep.games.filter((g) => g.action === a);
+  const conflicts = by("conflict");
+  if (conflicts.length) toast(`${conflicts.map((g) => g.gameName).join(", ")}: saves changed on two devices — choose which to keep`, "error");
+  for (const g of by("needs_mapping")) toast(`${g.gameName}: map the other device's save folder in Settings → Sync Pairs`, "info");
+  for (const g of by("needs_key")) toast(`${g.gameName}: encrypted with another Vault Key — import it to restore`, "info");
+  for (const g of by("error")) toast(`${g.gameName}: ${g.detail ?? "sync failed"}`, "error");
+  const restored = by("restored");
+  const up = rep.queue.uploaded;
+  if (!conflicts.length && !by("error").length)
+    toast(restored.length ? `Pulled newer saves for ${restored.map((g) => g.gameName).join(", ")}${up ? ` · ${up} uploaded` : ""}` : up ? `Synced · ${up} snapshot${up === 1 ? "" : "s"} uploaded` : "Everything is in sync", "good");
+}
 
 export function formatDuration(sec: number): string {
   if (sec < 60) return `${sec}s`;

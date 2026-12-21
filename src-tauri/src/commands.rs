@@ -132,6 +132,9 @@ pub async fn scan_environment(state: State<'_, AppState>) -> AppResult<EnvScan> 
 /// Store a secret in the OS keychain. An empty value deletes it.
 #[tauri::command]
 pub fn set_secret(name: String, value: String) -> AppResult<()> {
+    if !secrets::UI_SETTABLE.contains(&name.as_str()) {
+        return Err(AppError::Msg(format!("'{name}' can't be set from here")));
+    }
     secrets::set(&name, &value)
 }
 
@@ -344,8 +347,12 @@ pub fn backup_ctx(state: &AppState) -> AppResult<backup::Ctx<'_>> {
         let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
         settings::load(&conn)?
     };
-    let provider = crate::storage::from_settings(&settings, &state.data_dir)?;
-    Ok(backup::Ctx::new(&state.db, &state.data_dir, settings, provider))
+    let stores = crate::storage::open(&settings, &state.data_dir)?;
+    let readers = crate::storage::readers(&settings, &state.data_dir);
+    let mut ctx = backup::Ctx::new(&state.db, &state.data_dir, settings, stores.primary);
+    ctx.readers = readers;
+    ctx.cloud = stores.cloud;
+    Ok(ctx)
 }
 
 /// Run blocking backup work off the async runtime with access to AppState.
@@ -493,8 +500,17 @@ pub struct StorageInfo {
 #[tauri::command]
 pub fn storage_info(state: State<AppState>) -> AppResult<StorageInfo> {
     let s = settings::load(&*lock(&state)?)?;
-    let p = crate::storage::from_settings(&s, &state.data_dir)?;
-    Ok(StorageInfo { provider: p.id().into(), location: p.describe() })
+    Ok(match s.storage.kind {
+        settings::StorageKind::Local => {
+            let p = crate::storage::open(&s, &state.data_dir)?.primary;
+            StorageInfo { provider: p.id().into(), location: p.describe() }
+        }
+        settings::StorageKind::DriveAppData => StorageInfo { provider: "gdrive".into(), location: "Google Drive (hidden app folder)".into() },
+        settings::StorageKind::DriveFolder => StorageInfo {
+            provider: "gdrive".into(),
+            location: format!("Google Drive › {}", s.storage.location.as_deref().filter(|l| !l.trim().is_empty()).unwrap_or(crate::storage::DEFAULT_DRIVE_FOLDER)),
+        },
+    })
 }
 
 // ------------------------------------------------------------------ Vault Key

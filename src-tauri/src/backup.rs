@@ -27,7 +27,7 @@ use crate::vault;
 
 const ZSTD_LEVEL: i32 = 3;
 const SAFETY_KEEP: usize = 5;
-const IGNORED: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini"];
+pub const IGNORED: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini"];
 
 // ------------------------------------------------------------------ types
 
@@ -75,6 +75,10 @@ pub struct SnapshotMeta {
     pub key_fingerprint: Option<String>,
     pub roots: Vec<RootInfo>,
     pub files: Vec<FileInfo>,
+    /// Device-independent hash of the save files only (see `sync_hash`). Older
+    /// snapshots lack it.
+    #[serde(default)]
+    pub sync_hash: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -93,6 +97,7 @@ pub struct Snapshot {
     pub sha256: String,
     pub encrypted: bool,
     pub provider: String,
+    pub cloud: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -125,7 +130,7 @@ pub struct VerifyReport {
 /// Per-game lock so two backups/restores of one game never interleave.
 static BUSY: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-struct BusyGuard(String);
+pub struct BusyGuard(String);
 impl Drop for BusyGuard {
     fn drop(&mut self) {
         if let Some(set) = BUSY.lock().unwrap().as_mut() {
@@ -133,7 +138,7 @@ impl Drop for BusyGuard {
         }
     }
 }
-fn acquire(game_id: &str) -> AppResult<BusyGuard> {
+pub fn acquire(game_id: &str) -> AppResult<BusyGuard> {
     let mut g = BUSY.lock().unwrap();
     let set = g.get_or_insert_with(HashSet::new);
     if !set.insert(game_id.to_string()) {
@@ -148,6 +153,11 @@ pub struct Ctx<'a> {
     pub data_dir: &'a Path,
     pub settings: Settings,
     pub provider: Box<dyn CloudProvider>,
+    /// Other stores that older snapshots may live in (e.g. the local vault after
+    /// switching to Google Drive). Looked up by provider id.
+    pub readers: Vec<Box<dyn CloudProvider>>,
+    /// Outbox + remote when storage is a cloud (drives the sync queue).
+    pub cloud: Option<crate::storage::Cloud>,
     /// Tests inject a Vault Key. This field doesn't exist in app builds, which
     /// always read the key from the OS keychain.
     #[cfg(test)]
@@ -161,19 +171,29 @@ impl<'a> Ctx<'a> {
             data_dir,
             settings,
             provider,
+            readers: vec![],
+            cloud: None,
             #[cfg(test)]
             key_override: None,
         }
     }
 
-    fn vault_key(&self) -> AppResult<vault::Key> {
+    /// The store holding snapshots written by provider `id`.
+    pub fn store(&self, id: &str) -> &dyn CloudProvider {
+        if self.provider.id() == id {
+            return self.provider.as_ref();
+        }
+        self.readers.iter().find(|r| r.id() == id).map(|r| r.as_ref()).unwrap_or(self.provider.as_ref())
+    }
+
+    pub fn vault_key(&self) -> AppResult<vault::Key> {
         #[cfg(test)]
         if let Some(k) = self.key_override {
             return Ok(k);
         }
         vault::require_key()
     }
-    fn conn(&self) -> AppResult<std::sync::MutexGuard<'_, Connection>> {
+    pub fn conn(&self) -> AppResult<std::sync::MutexGuard<'_, Connection>> {
         self.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))
     }
     fn staging(&self) -> AppResult<tempfile::TempDir> {
@@ -187,7 +207,29 @@ fn key(game_id: &str, snap_id: &str, name: &str) -> String {
     format!("games/{game_id}/{snap_id}/{name}")
 }
 
+/// Where a snapshot's objects live.
+pub struct Loc {
+    pub provider: String,
+    /// `games/<folder>/…` — the game id on the device that made it.
+    pub folder: String,
+    /// Made on another device (pulled through sync).
+    pub foreign: bool,
+}
+
+pub fn loc(conn: &Connection, snap_id: &str) -> AppResult<Loc> {
+    conn.query_row("SELECT provider, game_id, cloud_folder FROM snapshots WHERE id = ?1", [snap_id], |r| {
+        let folder: Option<String> = r.get(2)?;
+        Ok(Loc { provider: r.get(0)?, foreign: folder.is_some(), folder: folder.unwrap_or(r.get(1)?) })
+    })
+    .optional()?
+    .ok_or_else(|| AppError::Msg("Snapshot not found".into()))
+}
+
 // ------------------------------------------------------------------ hashing
+
+pub fn sha256_bytes(b: &[u8]) -> String {
+    hex::encode(Sha256::digest(b))
+}
 
 pub fn sha256_file(p: &Path) -> AppResult<String> {
     let mut r = BufReader::new(File::open(p)?);
@@ -201,6 +243,32 @@ pub fn sha256_file(p: &Path) -> AppResult<String> {
         h.update(&buf[..n]);
     }
     Ok(hex::encode(h.finalize()))
+}
+
+/// Hash of the save files only, independent of device: no path ids, no configs.
+/// Two machines with identical saves (even in different folders) agree on it.
+pub fn sync_hash(roots: &[RootInfo], files: &[FileInfo]) -> String {
+    let saves: HashSet<&str> = roots.iter().filter(|r| r.kind == "save").map(|r| r.path_id.as_str()).collect();
+    let mut lines: Vec<String> = files.iter().filter(|f| saves.contains(f.path_id.as_str())).map(|f| format!("{}\t{}", f.rel, f.sha256)).collect();
+    lines.sort();
+    hex::encode(Sha256::digest(lines.join("\n").as_bytes()))
+}
+
+/// The sync hash of the saves on disk right now (None when there are no save files).
+pub fn live_sync_hash(paths: &[GamePath]) -> AppResult<Option<String>> {
+    let saves: Vec<GamePath> = paths.iter().filter(|p| p.kind == "save").cloned().collect();
+    let c = collect(&saves)?;
+    if c.files.is_empty() {
+        return Ok(None);
+    }
+    let infos: Vec<FileInfo> = c.files.into_iter().map(|(f, _)| f).collect();
+    Ok(Some(sync_hash(&c.roots, &infos)))
+}
+
+/// Total size of the save files on disk.
+pub fn live_size(paths: &[GamePath]) -> u64 {
+    let saves: Vec<GamePath> = paths.iter().filter(|p| p.kind == "save").cloned().collect();
+    collect(&saves).map(|c| c.files.iter().map(|(f, _)| f.size).sum()).unwrap_or(0)
 }
 
 fn content_hash(files: &[FileInfo]) -> String {
@@ -313,8 +381,12 @@ pub fn human(b: u64) -> String {
 
 // ------------------------------------------------------------------ snapshots in DB
 
-const SNAP_COLS: &str = "id, game_id, created_at, device_name, tag, kind, playtime_seconds, size_bytes, archive_bytes, \
-                         file_count, sha256, encrypted, provider";
+/// Columns of `snapshots s`, plus where the snapshot stands with the cloud:
+/// `remote` (another device's), `uploaded`, `queued` (waiting in the offline queue) or `local`.
+const SNAP_COLS: &str = "s.id, s.game_id, s.created_at, s.device_name, s.tag, s.kind, s.playtime_seconds, s.size_bytes, \
+     s.archive_bytes, s.file_count, s.sha256, s.encrypted, s.provider, \
+     CASE WHEN s.cloud_folder IS NOT NULL THEN 'remote' WHEN s.uploaded_at IS NOT NULL THEN 'uploaded' \
+          WHEN EXISTS (SELECT 1 FROM sync_queue q WHERE q.snapshot_id = s.id) THEN 'queued' ELSE 'local' END";
 
 fn snap_row(r: &rusqlite::Row) -> rusqlite::Result<Snapshot> {
     Ok(Snapshot {
@@ -331,11 +403,12 @@ fn snap_row(r: &rusqlite::Row) -> rusqlite::Result<Snapshot> {
         sha256: r.get(10)?,
         encrypted: r.get::<_, i64>(11)? != 0,
         provider: r.get(12)?,
+        cloud: r.get(13)?,
     })
 }
 
 pub fn list_snapshots(conn: &Connection, game_id: &str) -> AppResult<Vec<Snapshot>> {
-    let mut stmt = conn.prepare(&format!("SELECT {SNAP_COLS} FROM snapshots WHERE game_id = ?1 ORDER BY created_at DESC"))?;
+    let mut stmt = conn.prepare(&format!("SELECT {SNAP_COLS} FROM snapshots s WHERE s.game_id = ?1 ORDER BY s.created_at DESC"))?;
     let rows = stmt.query_map([game_id], snap_row)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -349,18 +422,17 @@ pub struct ActivityItem {
 }
 
 pub fn recent(conn: &Connection, limit: u32) -> AppResult<Vec<ActivityItem>> {
-    let cols = SNAP_COLS.split(", ").map(|c| format!("s.{c}")).collect::<Vec<_>>().join(", ");
     let mut stmt = conn.prepare(&format!(
-        "SELECT {cols}, g.name FROM snapshots s JOIN games g ON g.id = s.game_id ORDER BY s.created_at DESC LIMIT ?1"
+        "SELECT {SNAP_COLS}, g.name FROM snapshots s JOIN games g ON g.id = s.game_id ORDER BY s.created_at DESC LIMIT ?1"
     ))?;
     let rows = stmt
-        .query_map([limit], |r| Ok(ActivityItem { snapshot: snap_row(r)?, game_name: r.get(13)? }))?
+        .query_map([limit], |r| Ok(ActivityItem { snapshot: snap_row(r)?, game_name: r.get(14)? }))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
-fn get_snapshot(conn: &Connection, id: &str) -> AppResult<Snapshot> {
-    conn.query_row(&format!("SELECT {SNAP_COLS} FROM snapshots WHERE id = ?1"), [id], snap_row)
+pub fn get_snapshot(conn: &Connection, id: &str) -> AppResult<Snapshot> {
+    conn.query_row(&format!("SELECT {SNAP_COLS} FROM snapshots s WHERE s.id = ?1"), [id], snap_row)
         .optional()?
         .ok_or_else(|| AppError::Msg("Snapshot not found".into()))
 }
@@ -375,23 +447,26 @@ pub fn set_tag(conn: &Connection, id: &str, tag: Option<&str>) -> AppResult<Snap
     get_snapshot(conn, id)
 }
 
-fn load_meta(ctx: &Ctx, game_id: &str, snap_id: &str) -> AppResult<SnapshotMeta> {
-    let bytes = ctx.provider.get_bytes(&key(game_id, snap_id, "meta.json"))?;
+pub fn load_meta(ctx: &Ctx, snap_id: &str) -> AppResult<SnapshotMeta> {
+    let l = loc(&*ctx.conn()?, snap_id)?;
+    let bytes = ctx.store(&l.provider).get_bytes(&key(&l.folder, snap_id, "meta.json"))?;
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+/// This device's newest regular snapshot (dedup and the guard compare against
+/// it; another device's snapshot has different folder ids).
 fn latest_meta(ctx: &Ctx, game_id: &str) -> Option<SnapshotMeta> {
     let id: Option<String> = ctx
         .conn()
         .ok()?
         .query_row(
-            "SELECT id FROM snapshots WHERE game_id = ?1 AND kind != 'safety' ORDER BY created_at DESC LIMIT 1",
+            "SELECT id FROM snapshots WHERE game_id = ?1 AND kind != 'safety' AND cloud_folder IS NULL ORDER BY created_at DESC LIMIT 1",
             [game_id],
             |r| r.get(0),
         )
         .optional()
         .ok()?;
-    load_meta(ctx, game_id, &id?).ok()
+    load_meta(ctx, &id?).ok()
 }
 
 // ------------------------------------------------------------------ backup
@@ -484,6 +559,7 @@ fn backup_locked(ctx: &Ctx, req: BackupRequest) -> AppResult<BackupOutcome> {
         compression: "zstd".into(),
         encrypted,
         key_fingerprint: key_fp,
+        sync_hash: sync_hash(&collected.roots, &infos),
         roots: collected.roots,
         files: infos,
     };
@@ -507,18 +583,23 @@ fn backup_locked(ctx: &Ctx, req: BackupRequest) -> AppResult<BackupOutcome> {
         let conn = ctx.conn()?;
         conn.execute(
             "INSERT INTO snapshots (id, game_id, created_at, device_id, device_name, tag, kind, playtime_seconds, size_bytes,
-                                    sha256, encrypted, remote_ref, archive_bytes, file_count, content_hash, provider)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                                    sha256, encrypted, remote_ref, archive_bytes, file_count, content_hash, provider, sync_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 meta.id, meta.game_id, meta.created_at, meta.device_id, meta.device_name, meta.tag, meta.kind,
                 meta.playtime_seconds, meta.size_bytes as i64, meta.sha256, meta.encrypted as i64, data_key,
-                meta.archive_bytes as i64, meta.files.len() as i64, meta.content_hash, ctx.provider.id()
+                meta.archive_bytes as i64, meta.files.len() as i64, meta.content_hash, ctx.provider.id(), meta.sync_hash
             ],
         )?;
         if req.kind != "safety" {
+            // Cloud stores upload from the outbox in the background: queued until then.
+            let deferred = ctx.provider.deferred();
+            if deferred {
+                crate::cloud::enqueue_upload(&conn, &game.id, &snap_id, false)?;
+            }
             conn.execute(
-                "UPDATE games SET last_backup_at = ?2, sync_status = 'synced' WHERE id = ?1",
-                params![game.id, meta.created_at],
+                "UPDATE games SET last_backup_at = ?2, sync_status = ?3 WHERE id = ?1",
+                params![game.id, meta.created_at, if deferred { "queued" } else { "synced" }],
             )?;
         }
         get_snapshot(&conn, &snap_id)?
@@ -549,24 +630,44 @@ fn prune(ctx: &Ctx, game_id: &str) -> AppResult<usize> {
 }
 
 pub fn delete_snapshot(ctx: &Ctx, id: &str) -> AppResult<()> {
-    let s = get_snapshot(&*ctx.conn()?, id)?;
-    ctx.provider.delete(&format!("games/{}/{}/", s.game_id, s.id))?;
+    let l = loc(&*ctx.conn()?, id)?;
+    // Another device's snapshot belongs to that device: only forget it here.
+    if !l.foreign {
+        ctx.store(&l.provider).delete(&format!("games/{}/{}/", l.folder, id))?;
+    }
     ctx.conn()?.execute("DELETE FROM snapshots WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Index a snapshot another device uploaded, so it can be restored here.
+pub fn import_remote(conn: &Connection, game_id: &str, meta: &SnapshotMeta, folder: &str, provider: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO snapshots (id, game_id, created_at, device_id, device_name, tag, kind, playtime_seconds, size_bytes,
+                                          sha256, encrypted, archive_bytes, file_count, content_hash, provider, sync_hash, cloud_folder, uploaded_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+        params![
+            meta.id, game_id, meta.created_at, meta.device_id, meta.device_name, meta.tag,
+            if meta.kind == "safety" { "auto" } else { meta.kind.as_str() },
+            meta.playtime_seconds, meta.size_bytes as i64, meta.sha256, meta.encrypted as i64, meta.archive_bytes as i64,
+            meta.files.len() as i64, meta.content_hash, provider, meta.sync_hash, folder, chrono::Utc::now().to_rfc3339()
+        ],
+    )?;
     Ok(())
 }
 
 // ------------------------------------------------------------------ fetch + verify
 
 /// Download, verify and unpack a snapshot into `dest`. Every file is re-hashed.
-fn fetch_and_extract(ctx: &Ctx, game_id: &str, snap_id: &str, stage: &Path, dest: &Path) -> AppResult<SnapshotMeta> {
-    let meta = load_meta(ctx, game_id, snap_id)?;
+fn fetch_and_extract(ctx: &Ctx, snap_id: &str, stage: &Path, dest: &Path) -> AppResult<SnapshotMeta> {
+    let l = loc(&*ctx.conn()?, snap_id)?;
+    let meta = load_meta(ctx, snap_id)?;
     let db_sha = get_snapshot(&*ctx.conn()?, snap_id)?.sha256;
     if db_sha != meta.sha256 {
         return Err(AppError::Msg("Integrity check failed: snapshot metadata doesn't match the local index".into()));
     }
     let data_name = if meta.encrypted { "data.tar.zst.enc" } else { "data.tar.zst" };
     let downloaded = stage.join(data_name);
-    ctx.provider.get_file(&key(game_id, snap_id, data_name), &downloaded)?;
+    ctx.store(&l.provider).get_file(&key(&l.folder, snap_id, data_name), &downloaded)?;
     if sha256_file(&downloaded)? != meta.sha256 {
         return Err(AppError::Msg("Integrity check failed: the stored archive's SHA-256 doesn't match — it may be corrupted".into()));
     }
@@ -610,19 +711,21 @@ fn is_safe_rel(p: &Path) -> bool {
 }
 
 pub fn verify_all(ctx: &Ctx) -> AppResult<VerifyReport> {
-    let snaps: Vec<(String, String, String, bool)> = {
+    let snaps: Vec<(String, String, String, bool, String)> = {
         let conn = ctx.conn()?;
-        let mut stmt = conn.prepare("SELECT id, game_id, sha256, encrypted FROM snapshots")?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0)))?.collect::<Result<Vec<_>, _>>()?;
+        let mut stmt = conn.prepare("SELECT id, COALESCE(cloud_folder, game_id), sha256, encrypted, provider FROM snapshots")?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0, r.get::<_, String>(4)?)))?
+            .collect::<Result<Vec<(String, String, String, bool, String)>, _>>()?;
         rows
     };
     let stage = ctx.staging()?;
     let mut rep = VerifyReport { checked: 0, ok: 0, failed: vec![] };
-    for (id, game_id, sha, enc) in snaps {
+    for (id, game_id, sha, enc, provider) in snaps {
         rep.checked += 1;
         let name = if enc { "data.tar.zst.enc" } else { "data.tar.zst" };
         let tmp = stage.path().join(&id);
-        let ok = ctx.provider.get_file(&key(&game_id, &id, name), &tmp).is_ok() && sha256_file(&tmp).ok().as_deref() == Some(sha.as_str());
+        let ok = ctx.store(&provider).get_file(&key(&game_id, &id, name), &tmp).is_ok() && sha256_file(&tmp).ok().as_deref() == Some(sha.as_str());
         let _ = fs::remove_file(&tmp);
         if ok { rep.ok += 1 } else { rep.failed.push(id) }
     }
@@ -631,17 +734,29 @@ pub fn verify_all(ctx: &Ctx) -> AppResult<VerifyReport> {
 
 // ------------------------------------------------------------------ restore
 
-/// Where each snapshot root goes on this machine: the same save path if it still
-/// exists in the game's settings, otherwise its original location.
-fn target_roots(ctx: &Ctx, game_id: &str, roots: &[RootInfo]) -> AppResult<HashMap<String, PathBuf>> {
+/// Remote root path id → folder on this device (Sync Pairs).
+pub type RootMap = HashMap<String, PathBuf>;
+
+/// Where each snapshot root that will be written goes on this machine. An explicit
+/// mapping wins; then the same save location if it still exists in the game's
+/// settings; then (for this device's own snapshots) its original location.
+/// Another device's paths are never used as-is.
+fn target_roots(ctx: &Ctx, game_id: &str, roots: &[&RootInfo], map: Option<&RootMap>, foreign: bool) -> AppResult<HashMap<String, PathBuf>> {
     let current = savepaths::list(&*ctx.conn()?, game_id)?;
     let mut out = HashMap::new();
     for r in roots {
-        let p = current
-            .iter()
-            .find(|c| c.id == r.path_id)
-            .map(|c| PathBuf::from(&c.path))
-            .unwrap_or_else(|| PathBuf::from(&r.path));
+        let mapped = map.and_then(|m| m.get(&r.path_id)).cloned();
+        let same = current.iter().find(|c| c.id == r.path_id).map(|c| PathBuf::from(&c.path));
+        let p = match (mapped.or(same), foreign) {
+            (Some(p), _) => p,
+            (None, false) => PathBuf::from(&r.path),
+            (None, true) => {
+                return Err(AppError::Msg(format!(
+                    "The {} folder {} from the other device isn't mapped to a folder here — set it up in Settings → Sync Pairs",
+                    r.kind, r.path
+                )))
+            }
+        };
         if !p.is_absolute() {
             return Err(AppError::Msg(format!("Can't restore to a relative path: {}", p.display())));
         }
@@ -675,17 +790,32 @@ fn safety_net(ctx: &Ctx, game_id: &str, label: &str) -> AppResult<Option<String>
 }
 
 pub fn restore(ctx: &Ctx, snap_id: &str, include_configs: bool) -> AppResult<RestoreReport> {
+    restore_mapped(ctx, snap_id, include_configs, None)
+}
+
+/// Restore, placing each snapshot root per `map` (needed for another device's snapshot).
+pub fn restore_mapped(ctx: &Ctx, snap_id: &str, include_configs: bool, map: Option<&RootMap>) -> AppResult<RestoreReport> {
     let game_id = get_snapshot(&*ctx.conn()?, snap_id)?.game_id;
-    let _busy = acquire(&game_id)?;
+    let game_id = game_id.as_str();
+    let foreign = loc(&*ctx.conn()?, snap_id)?.foreign;
+    let _busy = acquire(game_id)?;
     let stage = ctx.staging()?;
     let extracted = stage.path().join("x");
-    // 1. Verify everything before touching live files.
-    let meta = fetch_and_extract(ctx, &game_id, snap_id, stage.path(), &extracted)?;
-    let targets = target_roots(ctx, &game_id, &meta.roots)?;
+    // 1. Verify everything (integrity and where every root goes) before touching live files.
+    let meta = fetch_and_extract(ctx, snap_id, stage.path(), &extracted)?;
+    // Another device's empty folder says nothing about this one: leave it alone
+    // rather than emptying the mapped folder.
+    let applied: Vec<&RootInfo> = meta
+        .roots
+        .iter()
+        .filter(|r| include_configs || r.kind != "config")
+        .filter(|r| !foreign || meta.files.iter().any(|f| f.path_id == r.path_id))
+        .collect();
+    let targets = target_roots(ctx, game_id, &applied, map, foreign)?;
     // 2. Safety net.
     // The tag is synced in meta.json, so it carries no local time: the timeline
     // shows the safety snapshot's own (UTC-stored) time in the viewer's zone.
-    let safety = safety_net(ctx, &game_id, "Before restore")?;
+    let safety = safety_net(ctx, game_id, "Before restore")?;
     // 3. Apply.
     let mut rep = RestoreReport { files_restored: 0, files_removed: 0, configs_skipped: 0, safety_snapshot_id: safety };
     for root in &meta.roots {
@@ -694,7 +824,7 @@ pub fn restore(ctx: &Ctx, snap_id: &str, include_configs: bool) -> AppResult<Res
             rep.configs_skipped += files.len();
             continue;
         }
-        let target = &targets[&root.path_id];
+        let Some(target) = targets.get(&root.path_id) else { continue };
         if root.is_file {
             if let Some(f) = files.first() {
                 copy_atomic(&extracted.join("p").join(&root.path_id).join(&f.rel), target)?;
@@ -754,10 +884,9 @@ fn zip_err(e: zip::result::ZipError) -> AppError {
 }
 
 pub fn export_snapshot(ctx: &Ctx, snap_id: &str, dest: &Path) -> AppResult<usize> {
-    let game_id = get_snapshot(&*ctx.conn()?, snap_id)?.game_id;
     let stage = ctx.staging()?;
     let x = stage.path().join("x");
-    let meta = fetch_and_extract(ctx, &game_id, snap_id, stage.path(), &x)?;
+    let meta = fetch_and_extract(ctx, snap_id, stage.path(), &x)?;
     write_zip(dest, &meta, |f| x.join("p").join(&f.path_id).join(&f.rel))
 }
 
@@ -778,7 +907,7 @@ pub fn import_zip(ctx: &Ctx, game_id: &str, zip_path: &Path, target: Option<&Pat
     });
     if let Some(meta) = ours.filter(|_| target.is_none()) {
         let targets = if meta.game_id == game_id {
-            target_roots(ctx, game_id, &meta.roots)?
+            target_roots(ctx, game_id, &meta.roots.iter().collect::<Vec<_>>(), None, false)?
         } else {
             // Exported from another game (or another install): map roots onto this
             // game's locations by kind, in order — never onto the other game's paths.
@@ -951,7 +1080,7 @@ mod tests {
         let e = env();
         let c = ctx(&e);
         let snap = created(backup(&c, req(&e, "manual")).unwrap());
-        let meta = load_meta(&c, &e.game_id, &snap.id).unwrap();
+        let meta = load_meta(&c, &snap.id).unwrap();
         let game = crate::games::get(&c.conn().unwrap(), &e.game_id).unwrap();
         for ts in [snap.created_at.as_str(), meta.created_at.as_str(), game.last_backup_at.as_deref().unwrap(), game.created_at.as_str()] {
             let t = chrono::DateTime::parse_from_rfc3339(ts).unwrap_or_else(|_| panic!("not RFC 3339: {ts}"));
@@ -1051,7 +1180,7 @@ mod tests {
             version: 1, id: "s".into(), game_id: "g".into(), game_name: String::new(), created_at: String::new(), device_id: String::new(),
             device_name: String::new(), platform: String::new(), tag: None, kind: "auto".into(), playtime_seconds: 0, size_bytes: 0,
             archive_bytes: 0, sha256: String::new(), content_hash: String::new(), compression: "zstd".into(), encrypted: false,
-            key_fingerprint: None, roots: vec![], files: vec![f("a", 100), f("b", 100), f("c", 100), f("d", 100)],
+            key_fingerprint: None, roots: vec![], files: vec![f("a", 100), f("b", 100), f("c", 100), f("d", 100)], sync_hash: String::new(),
         };
         prev.size_bytes = 400;
         assert!(guard(&[f("a", 100), f("b", 100), f("c", 100), f("d", 120)], &[], Some(&prev)).is_empty());

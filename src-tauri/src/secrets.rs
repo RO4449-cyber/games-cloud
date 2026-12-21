@@ -12,8 +12,13 @@ pub const ALLOWED: &[&str] = &[
     "anthropic_api_key",
     "gemini_api_key",
     "google_refresh_token",
+    "google_access_token",
     "vault_key",
 ];
+
+/// The subset the UI may write through `set_secret`. OAuth tokens and the Vault
+/// Key are only written by their own flows (sign-in, vault import), which validate them.
+pub const UI_SETTABLE: &[&str] = &["steamgriddb_api_key", "openai_api_key", "anthropic_api_key", "gemini_api_key"];
 
 fn entry(name: &str) -> AppResult<keyring::Entry> {
     if !ALLOWED.contains(&name) {

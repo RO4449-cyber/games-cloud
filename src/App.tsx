@@ -1,6 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { Loader2, Stethoscope } from "lucide-react";
 import { useEffect } from "react";
+import { AttentionModal } from "./components/CloudDialogs";
 import { CrashPrompt } from "./components/CrashPrompt";
 import { Sidebar } from "./components/Sidebar";
 import { Toasts } from "./components/Toasts";
@@ -41,6 +42,7 @@ export default function App() {
       </AnimatePresence>
       <Toasts />
       <CrashPrompt />
+      <AttentionModal />
     </MotionConfig>
   );
 }

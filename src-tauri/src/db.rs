@@ -191,6 +191,21 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (source, store_id)
     );
     "#,
+    // v5 — Phase 4: cloud sync, offline queue, conflicts
+    r#"
+    ALTER TABLE snapshots ADD COLUMN sync_hash TEXT;
+    -- Set for snapshots another device made: their folder in cloud storage.
+    ALTER TABLE snapshots ADD COLUMN cloud_folder TEXT;
+    ALTER TABLE snapshots ADD COLUMN uploaded_at TEXT;
+    ALTER TABLE sync_queue ADD COLUMN next_attempt_at TEXT;
+    CREATE INDEX idx_queue_due ON sync_queue(status, next_attempt_at);
+    CREATE UNIQUE INDEX idx_queue_snapshot_op ON sync_queue(snapshot_id, op);
+    -- Identity of the game across devices (default: normalized name).
+    ALTER TABLE games ADD COLUMN cloud_key TEXT;
+    -- sync_hash both sides last agreed on; detects who changed what.
+    ALTER TABLE games ADD COLUMN cloud_base_hash TEXT;
+    ALTER TABLE games ADD COLUMN cloud_conflict TEXT;
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
