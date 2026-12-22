@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, on } from "./api";
-import type { ScanReport, AppInfo, Game, GameExited, GameUpdate, NewGame, RunningInfo, SessionSummary, Settings, SyncReport } from "./types";
+import type { ScanReport, AppInfo, Game, GameExited, GameUpdate, GoogleStatus, NewGame, RunningInfo, SessionSummary, Settings, SyncReport } from "./types";
 
 export type View = "library" | "favorites" | "recent" | "activity" | "doctor" | "settings" | "game";
 
@@ -54,7 +54,18 @@ interface AppStore {
   /** Session the Crash Doctor drawer should open on (deep link from the crash prompt). */
   doctorSessionId: string | null;
   openDoctor: (sessionId: string | null) => void;
+  /** Games with a manual backup in flight (Library quick actions). */
+  backingUp: Record<string, true>;
+  backupGame: (id: string) => Promise<void>;
+  backingUpAll: boolean;
+  backupAll: () => Promise<void>;
+  /** The animated Google sign-in sheet; null when closed. */
+  signIn: { folderAccess: boolean; onDone?: (s: GoogleStatus) => void } | null;
+  startSignIn: (opts?: { folderAccess?: boolean; onDone?: (s: GoogleStatus) => void }) => void;
+  closeSignIn: () => void;
 }
+
+const NO_SAVES = /has no save locations|No save files found/;
 
 let unsubscribers: (() => void)[] = [];
 let toastSeq = 0;
@@ -196,6 +207,55 @@ export const useApp = create<AppStore>((set, get) => ({
   dropToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
   doctorSessionId: null,
   openDoctor: (doctorSessionId) => set({ doctorSessionId, view: "doctor" }),
+  backingUp: {},
+  backupGame: async (id) => {
+    const { backingUp, toast, games } = get();
+    if (backingUp[id]) return;
+    const name = games.find((g) => g.id === id)?.name ?? "Game";
+    set({ backingUp: { ...get().backingUp, [id]: true } });
+    try {
+      const o = await api.backupNow(id, null, false);
+      if (o.status === "created") toast(`${name}: backed up${o.verified ? " · SHA-256 verified" : ""}`, "good");
+      else if (o.status === "unchanged") toast(`${name}: already backed up — nothing changed`, "info");
+      else toast(`${name}: backup paused — ${o.warnings[0]}. Review it in the Saves tab.`, "error");
+    } catch (e) {
+      toast(String(e), NO_SAVES.test(String(e)) ? "info" : "error");
+    } finally {
+      const { [id]: _, ...rest } = get().backingUp;
+      set({ backingUp: rest, games: await api.listGames().catch(() => get().games), backupTick: get().backupTick + 1 });
+    }
+  },
+  backingUpAll: false,
+  backupAll: async () => {
+    if (get().backingUpAll) return;
+    const targets = get().games.filter((g) => !get().running[g.id]);
+    set({ backingUpAll: true, backingUp: Object.fromEntries(targets.map((g) => [g.id, true as const])) });
+    let created = 0, unchanged = 0, noSaves = 0;
+    const problems: string[] = [];
+    // One at a time: backups are disk-heavy and the backend serialises them anyway.
+    for (const g of targets) {
+      try {
+        const o = await api.backupNow(g.id, null, false);
+        if (o.status === "created") created++;
+        else if (o.status === "unchanged") unchanged++;
+        else problems.push(g.name);
+      } catch (e) {
+        if (NO_SAVES.test(String(e))) noSaves++;
+        else problems.push(g.name);
+      }
+      const { [g.id]: _, ...rest } = get().backingUp;
+      set({ backingUp: rest });
+    }
+    set({ backingUpAll: false, backingUp: {}, games: await api.listGames().catch(() => get().games), backupTick: get().backupTick + 1 });
+    const parts = [created && `${created} backed up`, unchanged && `${unchanged} unchanged`, noSaves && `${noSaves} without save locations`].filter(Boolean);
+    get().toast(
+      problems.length ? `Back up all: ${parts.join(" · ") || "done"} — needs attention: ${problems.join(", ")}` : `Back up all: ${parts.join(" · ") || "nothing to back up"}`,
+      problems.length ? "error" : created ? "good" : "info",
+    );
+  },
+  signIn: null,
+  startSignIn: (opts) => set({ signIn: { folderAccess: !!opts?.folderAccess, onDone: opts?.onDone } }),
+  closeSignIn: () => set({ signIn: null }),
   syncing: false,
   syncNow: async () => {
     if (get().syncing) return;

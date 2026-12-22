@@ -61,7 +61,7 @@ export function DoctorDrawer({ session, onClose }: { session: CrashSession | nul
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 380, damping: 38 }}
-            className="fixed inset-y-0 right-0 z-40 flex w-[min(620px,100vw)] flex-col border-l border-white/10 bg-[#0d1018]/[0.97] shadow-2xl backdrop-blur-xl"
+            className="fixed inset-y-0 right-0 z-40 flex w-[min(620px,100vw)] flex-col border-l border-line bg-surface/[0.98] shadow-2xl backdrop-blur-xl"
           >
             <DrawerBody key={session.id} session={session} onClose={onClose} />
           </motion.aside>
@@ -119,7 +119,7 @@ function DrawerBody({ session, onClose }: { session: CrashSession; onClose: () =
 
   return (
     <>
-      <header className="flex items-start gap-3 border-b border-white/[0.06] px-6 pb-4 pt-6">
+      <header className="flex items-start gap-3 border-b border-line px-6 pb-4 pt-6">
         <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-rose-400/10 text-rose-300 ring-1 ring-rose-400/20"><Stethoscope size={18} /></div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-lg font-semibold">{session.gameName}</h2>
@@ -127,7 +127,7 @@ function DrawerBody({ session, onClose }: { session: CrashSession; onClose: () =
             {localTime(session.startedAt)} · {exit}{session.durationSeconds !== null && ` · ran ${formatDuration(session.durationSeconds)}`}
           </p>
         </div>
-        <button onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-muted hover:bg-white/5 hover:text-slate-100"><X size={16} /></button>
+        <button onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-muted hover:bg-white/5 hover:text-fg"><X size={16} /></button>
       </header>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
@@ -156,7 +156,7 @@ function DrawerBody({ session, onClose }: { session: CrashSession; onClose: () =
             </AnimatePresence>
 
             <Section title="Collected on this device" right={<span className="text-[11px] text-muted">{ctx.files.length} files</span>}>
-              <ul className="divide-y divide-white/[0.05] overflow-hidden rounded-xl bg-white/[0.02] ring-1 ring-white/[0.06]">
+              <ul className="divide-y divide-line overflow-hidden rounded-xl bg-white/[0.02] ring-1 ring-line">
                 {ctx.files.length === 0 && <li className="px-3 py-3 text-sm text-muted">No logs were captured for this session. Store launches (Steam, Epic) don't pass their output through Games Cloud.</li>}
                 {ctx.files.map((f) => (
                   <li key={f.id} className="flex items-center gap-3 px-3 py-2.5" title={f.path}>
@@ -178,7 +178,7 @@ function DrawerBody({ session, onClose }: { session: CrashSession; onClose: () =
             </Section>
 
             {!analysis && (
-              <div className="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.06]">
+              <div className="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-line">
                 {view.destination === "none" ? (
                   <ActionRow icon={<Sparkles size={16} />} text="Choose an AI provider to get a diagnosis and suggested fixes." action={<Button size="sm" variant="primary" onClick={() => openSettings("ai")}>Set up AI</Button>} />
                 ) : !view.keyPresent ? (
@@ -206,7 +206,7 @@ function DrawerBody({ session, onClose }: { session: CrashSession; onClose: () =
                   title="Diagnosis"
                   right={<span className="text-[11px] text-muted">{PROVIDER_LABEL[analysis.provider]} · {analysis.model}{analysis.payloadSha256 !== view.payload.sha256 && " · logs changed since preview"}</span>}
                 >
-                  <div className="rounded-xl bg-white/[0.03] p-4 ring-1 ring-white/[0.06]">
+                  <div className="rounded-xl bg-white/[0.03] p-4 ring-1 ring-line">
                     <div className="mb-2"><Pill tone={analysis.diagnosis.confidence === "high" ? "good" : analysis.diagnosis.confidence === "medium" ? "warn" : "neutral"}>{analysis.diagnosis.confidence} confidence</Pill></div>
                     <p className="text-sm leading-relaxed">{analysis.diagnosis.summary}</p>
                   </div>
@@ -240,7 +240,7 @@ function DrawerBody({ session, onClose }: { session: CrashSession; onClose: () =
         )}
       </div>
 
-      <footer className="flex items-center gap-2 border-t border-white/[0.06] px-6 py-3">
+      <footer className="flex items-center gap-2 border-t border-line px-6 py-3">
         <p className="flex-1 text-[11px] text-muted">Support Bundles are always sanitized.</p>
         <Button size="sm" variant="secondary" onClick={() => setBundleOpen(true)} disabled={!view}><FileArchive size={14} />Support Bundle…</Button>
       </footer>
@@ -295,7 +295,7 @@ function Highlighted({ text }: { text: string }) {
 function FixCard({ fix, result, onReview, onUndo }: { fix: Fix; result?: FixResult | "undone"; onReview: () => void; onUndo: (backupId: string) => void }) {
   const done = result && result !== "undone";
   return (
-    <div className={clsx("flex items-start gap-3 rounded-xl p-3 ring-1", done ? "bg-emerald-400/[0.05] ring-emerald-400/20" : "bg-white/[0.03] ring-white/[0.06]")}>
+    <div className={clsx("flex items-start gap-3 rounded-xl p-3 ring-1", done ? "bg-emerald-400/[0.05] ring-emerald-400/20" : "bg-white/[0.03] ring-line")}>
       <span className={clsx("mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg", done ? "bg-emerald-400/10 text-emerald-300" : "bg-white/[0.05] text-accent-300")}>{done ? <Check size={15} /> : FIX_ICON[fix.kind]}</span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -380,9 +380,9 @@ function FixDialog({ sessionId, index, onClose, onApplied }: { sessionId: string
           )}
 
           {p.changes.length > 0 && (
-            <div className="overflow-hidden rounded-xl ring-1 ring-white/[0.06]">
+            <div className="overflow-hidden rounded-xl ring-1 ring-line">
               {p.changes.map((c) => (
-                <div key={c.label} className="grid grid-cols-[140px_1fr] items-center gap-3 border-b border-white/[0.05] px-3 py-2.5 last:border-0">
+                <div key={c.label} className="grid grid-cols-[140px_1fr] items-center gap-3 border-b border-line px-3 py-2.5 last:border-0">
                   <span className="text-xs text-muted">{c.label}</span>
                   <span className="flex flex-wrap items-center gap-2 font-mono text-[12px]">
                     <span className="rounded bg-rose-400/10 px-1.5 py-0.5 text-rose-200 line-through decoration-rose-300/50">{c.before || "(empty)"}</span>
@@ -395,7 +395,7 @@ function FixDialog({ sessionId, index, onClose, onApplied }: { sessionId: string
           )}
 
           {p.snapshot && (
-            <div className="flex items-center gap-3 rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/[0.06]">
+            <div className="flex items-center gap-3 rounded-xl bg-white/[0.03] p-3 ring-1 ring-line">
               <History size={16} className="text-accent-300" />
               <div className="flex-1 text-sm">
                 <p className="font-medium">Backup from {localTime(p.snapshot.createdAt)}</p>
@@ -414,7 +414,7 @@ function FixDialog({ sessionId, index, onClose, onApplied }: { sessionId: string
           {error && <Notice tone="bad">{error}</Notice>}
 
           {p.token && !p.blocked && (
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white/[0.03] p-3 text-[13px] leading-relaxed ring-1 ring-white/[0.06]">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-white/[0.03] p-3 text-[13px] leading-relaxed ring-1 ring-line">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 size-4 accent-[var(--color-accent-400)]" />
               <span>{consent[p.kind]}</span>
             </label>
@@ -480,12 +480,12 @@ function BundleDialog({ open, sessionId, gameName, onClose }: { open: boolean; s
               <ShieldCheck size={14} className="text-emerald-300" />
               <span>Redacted: {redactionSummary(prev.report)}</span>
             </div>
-            <div className="max-h-[40vh] overflow-auto rounded-xl ring-1 ring-white/[0.06]">
+            <div className="max-h-[40vh] overflow-auto rounded-xl ring-1 ring-line">
               <table className="w-full text-left text-[12px]">
-                <thead className="sticky top-0 bg-[#141823] text-[11px] text-muted">
+                <thead className="sticky top-0 bg-surface text-[11px] text-muted">
                   <tr><th className="px-3 py-2 font-medium">File in ZIP</th><th className="px-3 py-2 font-medium">From</th><th className="px-3 py-2 text-right font-medium">Size</th><th className="px-3 py-2 text-right font-medium">Redacted</th></tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.05]">
+                <tbody className="divide-y divide-line">
                   <tr><td className="px-3 py-2 font-mono">README.txt</td><td className="px-3 py-2 text-muted">About this bundle</td><td className="px-3 py-2 text-right text-muted">&lt;1 KB</td><td className="px-3 py-2 text-right text-muted">—</td></tr>
                   {prev.entries.map((e) => (
                     <tr key={e.name}>
@@ -527,7 +527,7 @@ function Section({ title, right, children }: { title: string; right?: ReactNode;
 }
 
 function Fact({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] px-2 py-0.5 text-slate-300 ring-1 ring-white/[0.06]"><span className="text-muted">{icon}</span>{children}</span>;
+  return <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] px-2 py-0.5 text-slate-300 ring-1 ring-line"><span className="text-muted">{icon}</span>{children}</span>;
 }
 
 function ActionRow({ icon, text, action }: { icon: ReactNode; text: string; action: ReactNode }) {

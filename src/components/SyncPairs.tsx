@@ -181,7 +181,7 @@ function ShareDialog({ edit, onClose, onSaved }: { edit: { pair: Pair; shared?: 
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-muted">Game on this device</span>
             <select value={gameId} onChange={(e) => setGameId(e.target.value)}
-              className="h-10 w-full rounded-xl bg-black/30 px-3 text-sm ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent-400/60">
+              className="h-10 w-full rounded-xl bg-black/30 px-3 text-sm ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-accent-400/60">
               <option value="">Choose a game…</option>
               {shareable.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
@@ -191,7 +191,7 @@ function ShareDialog({ edit, onClose, onSaved }: { edit: { pair: Pair; shared?: 
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-muted">Same game in the cloud <span className="text-slate-600">(only if it's named differently on {edit?.pair.device.name})</span></span>
             <select value={cloudKey} onChange={(e) => { setCloudKey(e.target.value); void suggest(gameId, e.target.value); }}
-              className="h-10 w-full rounded-xl bg-black/30 px-3 text-sm ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent-400/60">
+              className="h-10 w-full rounded-xl bg-black/30 px-3 text-sm ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-accent-400/60">
               <option value="">Match by name (default)</option>
               {cloudGames.map((c) => <option key={c.key} value={c.key}>{c.name}{c.devices.length ? ` — ${c.devices.join(", ")}` : ""}</option>)}
             </select>
@@ -227,10 +227,10 @@ function ShareDialog({ edit, onClose, onSaved }: { edit: { pair: Pair; shared?: 
                       ) : local ? (
                         <div className="flex items-center gap-1.5">
                           <div className="min-w-0 flex-1">
-                            <div className="truncate font-mono text-[11px] text-slate-100" title={local}>{local}</div>
+                            <div className="truncate font-mono text-[11px] text-fg" title={local}>{local}</div>
                             {r.localPath === local && <div className="text-[10px] text-emerald-300/80">{r.reason} · {Math.round(r.confidence * 100)}% match</div>}
                           </div>
-                          <button className="text-[11px] text-muted hover:text-slate-100" onClick={() => choose(r.remotePathId)}>Change</button>
+                          <button className="text-[11px] text-muted hover:text-fg" onClick={() => choose(r.remotePathId)}>Change</button>
                           <button className="text-[11px] text-muted hover:text-rose-300" onClick={() => clear(r.remotePathId)}>Clear</button>
                         </div>
                       ) : (

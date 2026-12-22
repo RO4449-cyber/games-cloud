@@ -70,14 +70,14 @@ export function AddGameDialog({ open, onClose }: { open: boolean; onClose: () =>
               <div className="flex flex-wrap gap-2">
                 {bottles.map((b) => (
                   <button type="button" key={b.id} onClick={() => setBottleId(b.id)}
-                    className={clsx("flex items-center gap-2 rounded-xl px-3 py-2 text-xs ring-1 transition", bottleId === b.id ? "bg-accent2-500/15 text-accent2-100 ring-accent2-400/50" : "bg-white/[0.03] text-muted ring-white/10 hover:text-slate-200")}>
+                    className={clsx("flex items-center gap-2 rounded-xl px-3 py-2 text-xs ring-1 transition", bottleId === b.id ? "bg-accent2-500/15 text-accent2-100 ring-accent2-400/50" : "bg-white/[0.03] text-muted ring-line hover:text-slate-200")}>
                     <Wine size={13} />{b.name}<span className="text-slate-500">{b.kind.replace("_", " ")}</span>
                   </button>
                 ))}
               </div>
             )}
             {bottleId && (
-              <div className="max-h-48 overflow-y-auto rounded-xl bg-black/20 ring-1 ring-white/[0.06]">
+              <div className="max-h-48 overflow-y-auto rounded-xl bg-black/20 ring-1 ring-line">
                 {scanning && <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted"><Loader2 size={13} className="animate-spin" />Looking for installed games…</div>}
                 {!scanning && apps?.length === 0 && <div className="px-4 py-3 text-xs text-muted">No games found in this bottle. Enter the executable below.</div>}
                 {!scanning && apps?.map((a) => (

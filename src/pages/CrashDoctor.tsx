@@ -34,7 +34,7 @@ export function CrashDoctor() {
             {sessions ? `${crashCount} crash${crashCount === 1 ? "" : "es"} in your last ${sessions.length} sessions` : "Loading…"}
           </p>
         </div>
-        <button onClick={() => openSettings("ai")} className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs ring-1 ring-white/10 hover:bg-white/[0.08]">
+        <button onClick={() => openSettings("ai")} className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs ring-1 ring-line hover:bg-white/[0.08]">
           {provider === "none" ? <Bot size={14} className="text-muted" /> : provider === "ollama" ? <HardDrive size={14} className="text-emerald-300" /> : <Cloud size={14} className="text-accent-300" />}
           <span>{provider === "none" ? "No AI provider" : `${PROVIDER_LABEL[provider]}${provider === "ollama" ? " · on this device" : " · redacted"}`}</span>
           <Settings2 size={13} className="text-muted" />

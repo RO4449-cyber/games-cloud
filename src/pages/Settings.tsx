@@ -44,19 +44,20 @@ export function SettingsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
       </header>
       <div className="flex min-h-0 flex-1 gap-8 px-8">
-        <nav className="w-52 shrink-0 space-y-0.5">
+        <nav className="relative w-48 shrink-0 space-y-0.5 border-l border-line">
           {TABS.map((t) => (
             <button key={t.id} onClick={() => setTab(t.id)}
-              className={clsx("relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-sm transition-colors", tab === t.id ? "text-slate-50" : "text-muted hover:text-slate-200")}>
-              {tab === t.id && <motion.span layoutId="settings-tab" className="absolute inset-0 rounded-xl bg-white/[0.07] ring-1 ring-white/10" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
-              <span className={clsx("relative", tab === t.id && "text-accent-300")}>{t.icon}</span>
+              aria-current={tab === t.id ? "page" : undefined}
+              className={clsx("relative flex h-8 w-full items-center gap-2.5 px-3.5 text-[13px] transition-[color,transform] active:scale-[0.98]", tab === t.id ? "text-fg" : "text-muted hover:text-slate-200")}>
+              {tab === t.id && <motion.span layoutId="settings-tab" className="absolute inset-y-1 -left-px w-[2px] rounded-full bg-accent-500" transition={{ type: "spring", stiffness: 520, damping: 42 }} />}
+              <span className={clsx("relative", tab === t.id ? "text-accent-400" : "text-faint")}>{t.icon}</span>
               <span className="relative">{t.label}</span>
             </button>
           ))}
         </nav>
         <div className="min-w-0 flex-1 overflow-y-auto pb-10 pr-1">
           <AnimatePresence mode="wait">
-            <motion.div key={tab} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: 0.16 }} className="max-w-2xl space-y-6">
+            <motion.div key={tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }} className="max-w-2xl space-y-6">
               {tab === "account" && <AccountTab />}
               {tab === "pairs" && <PairsTab />}
               {tab === "wine" && <WineTab />}
@@ -74,7 +75,7 @@ export function SettingsPage() {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2">
-      <h2 className="px-1 text-xs font-medium uppercase tracking-wider text-slate-500">{title}</h2>
+      <h2 className="px-1 text-[11px] font-medium uppercase tracking-wider text-faint">{title}</h2>
       <Card>{children}</Card>
     </section>
   );
@@ -209,7 +210,7 @@ function WineTab() {
               <div className="mt-0.5 truncate text-[11px] text-slate-500" title={b.runner ?? b.path}>{b.path}</div>
             </div>
             <select aria-label={`Default graphics backend for ${b.name}`} value={b.graphicsBackend ?? ""} onChange={(e) => setBackend(b.id, e.target.value)}
-              className="h-8 rounded-lg bg-black/30 px-2 text-xs ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent-400/60">
+              className="h-8 rounded-lg bg-black/30 px-2 text-xs ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-accent-400/60">
               <option value="">Wine default</option>
               {BACKENDS.filter((x) => x.value).map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
             </select>
@@ -366,7 +367,7 @@ function BackupsTab() {
             {keyText?.fresh ? "This key encrypts your snapshots. Store it in a password manager: " : "Keep this secret. "}
             you'll need it to restore encrypted snapshots on another computer or after reinstalling. Without it, nobody can recover them.
           </p>
-          <pre className="select-text break-all rounded-xl bg-black/40 p-3 font-mono text-xs text-slate-200 ring-1 ring-white/10">{keyText?.text}</pre>
+          <pre className="select-text break-all rounded-xl bg-black/40 p-3 font-mono text-xs text-slate-200 ring-1 ring-line">{keyText?.text}</pre>
           <div className="flex justify-end gap-2">
             <Button onClick={async () => { await navigator.clipboard.writeText(keyText?.text ?? ""); toast("Vault Key copied", "good"); }}><Copy size={14} />Copy</Button>
             <Button variant="primary" onClick={() => setKeyText(null)}>I've saved it</Button>
@@ -447,7 +448,7 @@ function AiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
         {s.ai.provider !== "none" && (
           <Row title="Model" desc={local ? "Leave empty to use the first installed model." : `Leave empty for the default (${AI_DEFAULT_MODEL[s.ai.provider]}).`}>
             {local && models?.length ? (
-              <select className="h-9 w-64 rounded-lg bg-white/[0.04] px-2 text-sm ring-1 ring-white/10" value={s.ai.model ?? ""} onChange={(e) => saveSettings((x) => ({ ...x, ai: { ...x.ai, model: e.target.value || null } }))}>
+              <select className="h-9 w-64 rounded-lg bg-white/[0.04] px-2 text-sm ring-1 ring-line" value={s.ai.model ?? ""} onChange={(e) => saveSettings((x) => ({ ...x, ai: { ...x.ai, model: e.target.value || null } }))}>
                 <option value="">First installed model</option>
                 {models.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
@@ -471,12 +472,12 @@ function AiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
 
 const AI_DEFAULT_MODEL: Record<AiProvider, string> = { none: "", openai: "gpt-5", anthropic: "claude-opus-5-5", gemini: "gemini-2.5-flash", ollama: "" };
 
-const ACCENTS: { value: Accent; label: string; from: string; to: string }[] = [
-  { value: "cyan", label: "Cyan", from: "#22d3ee", to: "#8b5cf6" },
-  { value: "indigo", label: "Indigo", from: "#818cf8", to: "#d946ef" },
-  { value: "emerald", label: "Emerald", from: "#34d399", to: "#0ea5e9" },
-  { value: "amber", label: "Amber", from: "#fbbf24", to: "#f43f5e" },
-  { value: "rose", label: "Rose", from: "#fb7185", to: "#a855f7" },
+const ACCENTS: { value: Accent; label: string; color: string }[] = [
+  { value: "cobalt", label: "Cobalt", color: "#3b82f6" },
+  { value: "indigo", label: "Indigo", color: "#6366f1" },
+  { value: "emerald", label: "Emerald", color: "#10b981" },
+  { value: "amber", label: "Amber", color: "#f59e0b" },
+  { value: "rose", label: "Rose", color: "#f43f5e" },
 ];
 
 function AccentPicker({ value, onChange }: { value: Accent; onChange: (v: Accent) => void }) {
@@ -491,12 +492,12 @@ function AccentPicker({ value, onChange }: { value: Accent; onChange: (v: Accent
           aria-label={a.label}
           title={a.label}
           onClick={() => onChange(a.value)}
-          className="relative grid size-8 place-items-center rounded-full transition-transform hover:scale-110"
+          className="relative grid size-7 place-items-center rounded-full transition-transform active:scale-[0.92]"
         >
           {value === a.value && (
-            <motion.span layoutId="accent-ring" className="absolute -inset-1 rounded-full ring-2 ring-white/80" transition={{ type: "spring", stiffness: 500, damping: 32 }} />
+            <motion.span layoutId="accent-ring" className="absolute -inset-[3px] rounded-full ring-[1.5px] ring-slate-300/70" transition={{ type: "spring", stiffness: 500, damping: 32 }} />
           )}
-          <span className="size-7 rounded-full shadow-lg" style={{ background: `linear-gradient(135deg, ${a.from}, ${a.to})`, boxShadow: value === a.value ? `0 0 16px ${a.from}99` : undefined }} />
+          <span className="size-6 rounded-full ring-1 ring-inset ring-white/15" style={{ background: a.color }} />
         </button>
       ))}
     </div>

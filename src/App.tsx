@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { useEffect } from "react";
 import { AttentionModal } from "./components/CloudDialogs";
 import { CrashPrompt } from "./components/CrashPrompt";
+import { SignInSheet } from "./components/SignInSheet";
 import { Sidebar } from "./components/Sidebar";
 import { Toasts } from "./components/Toasts";
 import { Activity as ActivityPage } from "./pages/Activity";
@@ -18,7 +19,7 @@ export default function App() {
   const { ready, settings, error, init } = useApp();
   useEffect(() => { init(); }, [init]);
   // Accent theme: CSS variables keyed off <html data-accent>, so every surface updates live.
-  const accent = settings?.ui.accent ?? "cyan";
+  const accent = settings?.ui.accent ?? "cobalt";
   useEffect(() => { document.documentElement.dataset.accent = accent; }, [accent]);
   useGamepad(!!settings?.ui.gamepadNavigation && !!settings?.onboardingComplete);
 
@@ -45,6 +46,7 @@ export default function App() {
       <Toasts />
       <CrashPrompt />
       <AttentionModal />
+      <SignInSheet />
     </MotionConfig>
   );
 }
@@ -60,10 +62,10 @@ function Shell() {
           <motion.div
             key={view === "game" ? `game-${gameId}` : view}
             className="absolute inset-0"
-            initial={{ opacity: 0, y: 10, scale: 0.995, filter: "blur(4px)" }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-            exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           >
             {(view === "library" || view === "favorites" || view === "recent") && <Library filter={view} />}
             {view === "game" && <GameDetail />}

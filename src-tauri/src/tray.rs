@@ -17,10 +17,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         &[&open, &PredefinedMenuItem::separator(app)?, &status, &sync, &PredefinedMenuItem::separator(app)?, &quit],
     )?;
 
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+    // macOS: monochrome template (MenuBarIconTemplate@2x) that adapts to light/dark menu bars.
+    // Windows/Linux: the full-colour icon, since a black template would vanish on a dark taskbar.
+    let bytes: &[u8] = if cfg!(target_os = "macos") { include_bytes!("../icons/tray.png") } else { include_bytes!("../icons/32x32.png") };
+    let icon = tauri::image::Image::from_bytes(bytes)?;
 
     let builder = TrayIconBuilder::with_id(TRAY_ID);
-    // macOS renders a monochrome template image that adapts to light/dark menu bars.
     let builder = if cfg!(target_os = "macos") { builder.icon_templated(icon) } else { builder.icon(icon) };
     builder
         .tooltip("Games Cloud")

@@ -10,9 +10,10 @@ export function hue(name: string) {
   return h;
 }
 
+/** Matte navy placeholder with a faint per-game tint, so art-less games still differ without neon gradients. */
 export function fallbackBackground(name: string) {
   const h = hue(name);
-  return `radial-gradient(120% 80% at 20% 10%, hsl(${h} 70% 45% / .55), transparent 60%), linear-gradient(160deg, hsl(${(h + 40) % 360} 45% 22%), #0d1018)`;
+  return `radial-gradient(90% 60% at 15% 0%, hsl(${h} 35% 40% / .22), transparent 70%), linear-gradient(180deg, #111827, #0b101b)`;
 }
 
 /** Web URLs pass through; local files (artwork copied from Steam's cache) go through the asset protocol. */
@@ -37,7 +38,7 @@ export function Cover({ game, className }: { game: Game; className?: string }) {
       className={className}
       fallback={
         <div className={`flex items-end p-4 ${className ?? ""}`} style={{ background: fallbackBackground(game.name) }}>
-          <span className="text-2xl font-bold leading-tight tracking-tight text-white/90 drop-shadow">{game.name}</span>
+          <span className="text-xl font-semibold leading-tight tracking-tight text-slate-200">{game.name}</span>
         </div>
       }
     />

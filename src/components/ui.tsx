@@ -10,13 +10,13 @@ export function Button({
   return (
     <button
       className={clsx(
-        "inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40",
-        size === "sm" && "h-8 px-3 text-xs",
-        size === "md" && "h-10 px-4 text-sm",
-        size === "lg" && "h-12 px-6 text-[15px]",
-        variant === "primary" && "bg-gradient-to-r from-accent-400 to-accent2-500 text-slate-950 shadow-lg shadow-accent2-500/20 hover:brightness-110",
-        variant === "secondary" && "bg-white/[0.06] text-slate-100 ring-1 ring-white/10 hover:bg-white/[0.1]",
-        variant === "ghost" && "text-muted hover:bg-white/[0.06] hover:text-slate-100",
+        "inline-flex select-none items-center justify-center gap-2 rounded-lg font-medium transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40",
+        size === "sm" && "h-8 px-2.5 text-xs",
+        size === "md" && "h-9 px-3.5 text-[13px]",
+        size === "lg" && "h-11 px-5 text-sm",
+        variant === "primary" && "bg-accent-500 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12)] hover:bg-accent-600",
+        variant === "secondary" && "bg-surface-2 text-fg ring-1 ring-line hover:bg-[#162032] hover:ring-line-strong",
+        variant === "ghost" && "text-muted hover:bg-white/[0.05] hover:text-fg",
         variant === "danger" && "bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30 hover:bg-rose-500/25",
         className,
       )}
@@ -38,7 +38,7 @@ export function Toggle({ checked, onChange, disabled, label }: { checked: boolea
       onClick={() => onChange(!checked)}
       className={clsx(
         "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-40",
-        checked ? "bg-gradient-to-r from-accent-400 to-accent2-500" : "bg-white/10",
+        checked ? "bg-accent-500" : "bg-slate-700/70",
       )}
     >
       <motion.span
@@ -54,7 +54,7 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
   return (
     <input
       className={clsx(
-        "h-10 rounded-xl bg-black/30 px-3 text-sm text-slate-100 ring-1 ring-white/10 placeholder:text-slate-500 transition focus:outline-none focus:ring-2 focus:ring-accent-400/60",
+        "h-9 rounded-lg bg-surface-2 px-3 text-[13px] text-fg ring-1 ring-line placeholder:text-faint transition focus:outline-none focus:ring-accent-500/70",
         // Full width unless the caller sets its own width (clsx doesn't resolve Tailwind conflicts).
         /(^|\s)w-/.test(className ?? "") ? "shrink-0" : "w-full",
         className,
@@ -69,9 +69,9 @@ export function Row({ title, desc, children, icon }: { title: string; desc?: Rea
     // Controls wrap under the text when the row is too narrow, instead of squeezing it.
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
       <div className="flex min-w-[min(100%,15rem)] flex-1 basis-60 items-center gap-4">
-        {icon && <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-muted">{icon}</div>}
+        {icon && <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted ring-1 ring-line">{icon}</div>}
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium text-slate-100">{title}</div>
+          <div className="text-sm font-medium text-fg">{title}</div>
           {desc && <div className="mt-0.5 text-xs leading-relaxed text-muted">{desc}</div>}
         </div>
       </div>
@@ -81,7 +81,7 @@ export function Row({ title, desc, children, icon }: { title: string; desc?: Rea
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx("divide-y divide-white/[0.05] overflow-hidden rounded-2xl bg-surface ring-1 ring-line", className)}>{children}</div>;
+  return <div className={clsx("divide-y divide-line overflow-hidden rounded-xl bg-surface ring-1 ring-line", className)}>{children}</div>;
 }
 
 export function Pill({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "good" | "warn" | "bad" | "info" }) {
@@ -89,11 +89,11 @@ export function Pill({ children, tone = "neutral" }: { children: ReactNode; tone
     <span
       className={clsx(
         "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1",
-        tone === "neutral" && "bg-white/5 text-slate-300 ring-white/10",
+        tone === "neutral" && "bg-slate-400/[0.08] text-slate-300 ring-line",
         tone === "good" && "bg-emerald-400/10 text-emerald-300 ring-emerald-400/25",
         tone === "warn" && "bg-amber-400/10 text-amber-300 ring-amber-400/25",
         tone === "bad" && "bg-rose-400/10 text-rose-300 ring-rose-400/25",
-        tone === "info" && "bg-accent-400/10 text-accent-300 ring-accent-400/25",
+        tone === "info" && "bg-accent-500/10 text-accent-300 ring-accent-500/25",
       )}
     >
       {children}
@@ -105,17 +105,17 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
   // Unique per instance: a shared layoutId would make sibling controls steal each other's highlight.
   const id = useId();
   return (
-    <div className="inline-flex rounded-xl bg-black/30 p-1 ring-1 ring-white/10">
+    <div className="inline-flex rounded-lg bg-base/60 p-0.5 ring-1 ring-line">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={clsx("relative rounded-lg px-3 py-1.5 text-xs font-medium transition-colors", value === o.value ? "text-slate-950" : "text-muted hover:text-slate-100")}
+          className={clsx("relative rounded-md px-3 py-1.5 text-xs font-medium transition-colors active:scale-[0.98]", value === o.value ? "text-fg" : "text-muted hover:text-fg")}
         >
           {value === o.value && (
-            <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-lg bg-gradient-to-r from-accent-300 to-accent2-400" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
+            <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-md bg-surface-2 shadow-sm ring-1 ring-line-strong" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
           )}
           <span className="relative">{o.label}</span>
         </button>

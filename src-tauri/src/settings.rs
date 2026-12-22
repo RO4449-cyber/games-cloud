@@ -69,13 +69,13 @@ pub struct UiSettings {
     pub launch_at_login: bool,
     pub gamepad_navigation: bool,
     pub reduce_motion: bool,
-    /// cyan | indigo | emerald | amber | rose
+    /// cobalt | indigo | emerald | amber | rose
     #[serde(default = "default_accent")]
     pub accent: String,
 }
 
 fn default_accent() -> String {
-    "cyan".into()
+    "cobalt".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -159,7 +159,14 @@ pub fn load(conn: &Connection) -> AppResult<Settings> {
         .query_row("SELECT value FROM settings WHERE key = ?1", [KEY], |r| r.get(0))
         .optional()?;
     match raw {
-        Some(json) => Ok(serde_json::from_str(&json)?),
+        Some(json) => {
+            let mut s: Settings = serde_json::from_str(&json)?;
+            // "cyan" was the old default and is gone with the cyan/purple theme.
+            if !ACCENTS.contains(&s.ui.accent.as_str()) {
+                s.ui.accent = default_accent();
+            }
+            Ok(s)
+        }
         None => {
             let s = Settings::default();
             save(conn, &s)?;
@@ -168,7 +175,7 @@ pub fn load(conn: &Connection) -> AppResult<Settings> {
     }
 }
 
-pub const ACCENTS: &[&str] = &["cyan", "indigo", "emerald", "amber", "rose"];
+pub const ACCENTS: &[&str] = &["cobalt", "indigo", "emerald", "amber", "rose"];
 
 pub fn save(conn: &Connection, s: &Settings) -> AppResult<()> {
     if !ACCENTS.contains(&s.ui.accent.as_str()) {

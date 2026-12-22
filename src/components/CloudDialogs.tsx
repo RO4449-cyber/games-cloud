@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Clock, Cloud, HardDrive, KeyRound, Laptop, Link2, Loader2, LogIn, Monitor, Timer, X } from "lucide-react";
+import { Clock, Cloud, HardDrive, KeyRound, Laptop, Link2, Loader2, LogIn, Monitor, Timer } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { formatBytes, formatPlaytime, timeAgo, useApp } from "../lib/store";
@@ -13,37 +13,14 @@ export const localTime = (iso: string | null) =>
 
 // ------------------------------------------------------------------ Google sign-in
 
-/**
- * Sign-in button that opens Google's consent page in the browser and waits for
- * the loopback redirect. Shows a cancel action while waiting.
- */
+/** Sign-in button: opens the animated sign-in sheet, which drives the browser OAuth flow. */
 export function GoogleSignInButton({ folderAccess = false, label, onDone, size = "md", variant = "primary" }: {
   folderAccess?: boolean; label?: string; onDone?: (s: GoogleStatus) => void; size?: "sm" | "md" | "lg"; variant?: "primary" | "secondary";
 }) {
-  const { toast, reloadSettings } = useApp();
-  const [waiting, setWaiting] = useState(false);
-  const signIn = async () => {
-    setWaiting(true);
-    try {
-      const st = await api.googleSignIn(folderAccess);
-      await reloadSettings();
-      toast(`Signed in${st.email ? ` as ${st.email}` : ""}`, "good");
-      onDone?.(st);
-    } catch (e) {
-      if (!String(e).includes("cancelled")) toast(String(e), "error");
-    } finally {
-      setWaiting(false);
-    }
-  };
-  if (waiting)
-    return (
-      <div className="flex items-center gap-2">
-        <span className="flex items-center gap-1.5 text-xs text-muted"><Loader2 size={13} className="animate-spin" />Finish in your browser…</span>
-        <Button size="sm" variant="ghost" onClick={() => api.googleCancelSignIn()}><X size={13} />Cancel</Button>
-      </div>
-    );
+  const startSignIn = useApp((s) => s.startSignIn);
+  const busy = useApp((s) => !!s.signIn);
   return (
-    <Button size={size} variant={variant} onClick={signIn}>
+    <Button size={size} variant={variant} disabled={busy} onClick={() => startSignIn({ folderAccess, onDone })}>
       <LogIn size={size === "sm" ? 13 : 15} />{label ?? "Sign in with Google"}
     </Button>
   );
@@ -111,7 +88,7 @@ export function AttentionModal() {
       ) : att.kind === "conflict" ? (
         <>
           <p className="mb-5 text-sm leading-relaxed text-muted">
-            <span className="font-medium text-slate-100">{game?.name}</span> — {att.message}. The save you don't pick isn't lost: it stays in the Save Timeline.
+            <span className="font-medium text-fg">{game?.name}</span> — {att.message}. The save you don't pick isn't lost: it stays in the Save Timeline.
           </p>
           <div className="grid grid-cols-2 gap-4">
             <SideCard side={att.local} title="This device" icon={<Laptop size={16} />} other={att.cloud}
@@ -128,9 +105,9 @@ export function AttentionModal() {
       ) : att.kind === "needs_key" ? (
         <div className="space-y-4">
           <p className="text-sm leading-relaxed text-muted">{att.message}.</p>
-          <div className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-4 py-3 text-xs ring-1 ring-white/10">
+          <div className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-4 py-3 text-xs ring-1 ring-line">
             <KeyRound size={14} className="text-accent2-300" />Needed key fingerprint
-            <span className="ml-auto font-mono text-slate-100">{att.keyFingerprint ?? "?"}</span>
+            <span className="ml-auto font-mono text-fg">{att.keyFingerprint ?? "?"}</span>
           </div>
           <p className="text-xs text-muted">On the other device: Settings → Backups &amp; Security → Export Vault Key, then paste it here.</p>
           <Input value={key} onChange={(e) => setKey(e.target.value)} placeholder="GCVK1:…" className="font-mono text-xs" autoFocus />
@@ -162,7 +139,7 @@ function SideCard({ side, title, icon, other, action }: { side: Side | null; tit
   const newer = !!other?.modifiedAt && !!side.modifiedAt && side.modifiedAt > other.modifiedAt;
   const more = !!other && side.playtimeSeconds > other.playtimeSeconds;
   return (
-    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-4 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.08]">
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-4 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-line">
       <div className="flex items-center gap-2 text-sm font-medium">
         <span className="grid size-8 place-items-center rounded-lg bg-white/[0.06] text-accent-300">{icon}</span>
         <div className="min-w-0">
@@ -186,7 +163,7 @@ function Fact({ label, value, sub, badge, icon }: { label: string; value: string
       <span className="mt-0.5 text-slate-500">{icon}</span>
       <dt className="whitespace-nowrap text-muted">{label}</dt>
       <dd className="ml-auto flex flex-col items-end text-right tabular-nums">
-        <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-100">{badge}{value}</span>
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-fg">{badge}{value}</span>
         {sub && <span className="text-[11px] text-slate-500">{sub}</span>}
       </dd>
     </div>

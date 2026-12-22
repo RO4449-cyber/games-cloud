@@ -82,14 +82,14 @@ export function LaunchSettings({ game }: { game: Game }) {
         <div className="grid grid-cols-2 gap-4">
           <Field label="Bottle">
             <select value={u.bottleId ?? ""} onChange={(e) => set("bottleId", e.target.value || null)}
-              className="h-10 w-full rounded-xl bg-black/30 px-3 text-sm ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent-400/60">
+              className="h-10 w-full rounded-xl bg-black/30 px-3 text-sm ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-accent-400/60">
               <option value="">Choose a bottle…</option>
               {bottles.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.kind.replace("_", " ")})</option>)}
             </select>
           </Field>
           <Field label="Graphics backend">
             <select value={u.graphicsBackend ?? ""} onChange={(e) => set("graphicsBackend", (e.target.value || null) as GraphicsBackend | null)}
-              className="h-10 w-full rounded-xl bg-black/30 px-3 text-sm ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent-400/60">
+              className="h-10 w-full rounded-xl bg-black/30 px-3 text-sm ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-accent-400/60">
               {BACKENDS.map((b) => <option key={b.value} value={b.value}>{b.label}{!b.value && bottle?.graphicsBackend ? ` (${bottle.graphicsBackend})` : ""}</option>)}
             </select>
           </Field>

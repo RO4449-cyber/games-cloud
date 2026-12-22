@@ -144,7 +144,7 @@ function defaults(): Settings {
     storage: { kind: "local", location: null, syncIntervalMinutes: 15 },
     ai: { provider: "none", model: null, ollamaUrl: "http://localhost:11434", redactSecrets: true },
     backup: { encryptionEnabled: false, keepLast: 20, verifySha256: true },
-    ui: { runInBackground: true, launchAtLogin: false, gamepadNavigation: true, reduceMotion: false, accent: "cyan" },
+    ui: { runInBackground: true, launchAtLogin: false, gamepadNavigation: true, reduceMotion: false, accent: "cobalt" },
     wine: { extraPrefixPaths: [], defaultBottleId: null },
     library: { autoScanOnStartup: true },
   };
@@ -220,6 +220,7 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
       const stored = read<Settings | null>(LS.settings, null);
       // Older mock data may lack newer fields.
       const s = stored ? { ...d, ...stored, ui: { ...d.ui, ...stored.ui }, library: { ...d.library, ...stored.library } } : d;
+      if (!["cobalt", "indigo", "emerald", "amber", "rose"].includes(s.ui.accent)) s.ui.accent = "cobalt";
       write(LS.settings, s);
       return s as T;
     }

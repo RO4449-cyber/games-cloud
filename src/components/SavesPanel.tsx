@@ -261,14 +261,14 @@ function RestoreModal({ snap, hasConfigs, onClose, onDone }: { snap: Snapshot | 
       {snap && (
         <div className="space-y-4 text-sm">
           <p className="leading-relaxed text-slate-300">
-            Your current saves will be replaced with the snapshot from <span className="font-medium text-slate-100">{new Date(snap.createdAt).toLocaleString()}</span> ({snap.deviceName}).
+            Your current saves will be replaced with the snapshot from <span className="font-medium text-fg">{new Date(snap.createdAt).toLocaleString()}</span> ({snap.deviceName}).
           </p>
           <div className="flex gap-3 rounded-xl bg-emerald-400/[0.06] p-3 text-xs text-emerald-100/80 ring-1 ring-emerald-400/20">
             <ShieldCheck size={16} className="shrink-0 text-emerald-300" />
             Every file is SHA-256 verified before anything changes, and a safety backup of your current saves is taken first — you can undo from the timeline.
           </div>
           {hasConfigs && (
-            <div className="flex items-center gap-3 rounded-xl bg-black/20 px-4 py-3 ring-1 ring-white/[0.06]">
+            <div className="flex items-center gap-3 rounded-xl bg-black/20 px-4 py-3 ring-1 ring-line">
               <div className="flex-1">
                 <div className="text-sm">Also restore configs</div>
                 <div className="text-xs text-muted">Graphics and resolution settings. Usually best left as they are.</div>

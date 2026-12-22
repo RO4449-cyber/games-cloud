@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, Input, Pill, Segmented, Toggle } from "../components/ui";
+import { AppIcon } from "../components/Brand";
 import { GoogleSignInButton, useGoogleStatus } from "../components/CloudDialogs";
 import { ScanResults } from "../pages/Settings";
 import { api } from "../lib/api";
@@ -53,15 +54,15 @@ export function SetupWizard() {
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
 
       <motion.div initial={{ opacity: 0, y: 20, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 200, damping: 26 }}
-        className="glass relative flex h-[580px] w-[760px] max-w-[calc(100vw-48px)] flex-col overflow-hidden rounded-3xl shadow-2xl shadow-black/60">
+        className="relative flex h-[580px] w-[760px] max-w-[calc(100vw-48px)] flex-col overflow-hidden rounded-2xl bg-surface shadow-[0_32px_64px_-24px_rgb(0_0_0/0.8)] ring-1 ring-line">
         {/* progress */}
         <div className="flex items-center gap-2 px-8 pt-7">
           {STEPS.map((label, i) => (
             <div key={label} className="flex flex-1 flex-col gap-2">
-              <div className="h-1 overflow-hidden rounded-full bg-white/[0.07]">
-                <motion.div className="h-full bg-gradient-to-r from-accent-400 to-accent2-500" initial={false} animate={{ width: i <= step ? "100%" : "0%" }} transition={{ duration: 0.4, ease: "easeOut" }} />
+              <div className="h-[3px] overflow-hidden rounded-full bg-slate-400/[0.12]">
+                <motion.div className="h-full bg-accent-500" initial={false} animate={{ width: i <= step ? "100%" : "0%" }} transition={{ duration: 0.4, ease: "easeOut" }} />
               </div>
-              <span className={clsx("text-[11px] font-medium transition-colors", i === step ? "text-slate-200" : "text-slate-600")}>{label}</span>
+              <span className={clsx("text-[11px] font-medium transition-colors", i === step ? "text-fg" : "text-faint")}>{label}</span>
             </div>
           ))}
         </div>
@@ -100,8 +101,8 @@ export function SetupWizard() {
 function Backdrop() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-clip">
-      <motion.div className="absolute -left-40 -top-40 size-[560px] rounded-full bg-accent-500/20 blur-[120px]" animate={{ x: [0, 60, 0], y: [0, 30, 0] }} transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }} />
-      <motion.div className="absolute -bottom-48 -right-40 size-[620px] rounded-full bg-accent2-600/20 blur-[130px]" animate={{ x: [0, -50, 0], y: [0, -40, 0] }} transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }} />
+      {/* A faint dot grid instead of colour blobs: texture without noise. */}
+      <div className="absolute inset-0 opacity-[0.35] [background-image:radial-gradient(rgb(148_163_184/0.18)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_70%)]" />
     </div>
   );
 }
@@ -115,17 +116,18 @@ function Heading({ title, sub }: { title: ReactNode; sub: ReactNode }) {
   );
 }
 
-function Choice({ selected, onClick, icon, title, desc, badge, disabled }: { selected: boolean; onClick: () => void; icon: ReactNode; title: string; desc: string; badge?: ReactNode; disabled?: boolean }) {
+function Choice({ selected, onClick, icon, title, desc, badge, disabled, reserve }: { selected: boolean; onClick: () => void; icon: ReactNode; title: string; desc: string; badge?: ReactNode; disabled?: boolean; reserve?: boolean }) {
   return (
     <button onClick={onClick} disabled={disabled}
-      className={clsx("flex w-full items-start gap-4 rounded-2xl p-4 text-left ring-1 transition-all disabled:cursor-not-allowed disabled:opacity-50",
-        selected ? "bg-accent-400/[0.08] ring-accent-400/50" : "bg-white/[0.03] ring-white/[0.08] hover:bg-white/[0.06]")}>
-      <div className={clsx("grid size-10 shrink-0 place-items-center rounded-xl", selected ? "bg-gradient-to-br from-accent-400 to-accent2-500 text-slate-950" : "bg-white/[0.06] text-muted")}>{icon}</div>
-      <div className="min-w-0 flex-1">
+      className={clsx("flex w-full items-start gap-4 rounded-xl p-4 text-left ring-1 transition-all active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50",
+        selected ? "bg-accent-500/[0.07] ring-accent-500/60" : "bg-surface-2 ring-line hover:ring-line-strong")}>
+      <div className={clsx("grid size-10 shrink-0 place-items-center rounded-xl", selected ? "bg-accent-500/15 text-accent-400" : "bg-slate-400/[0.08] text-muted")}>{icon}</div>
+      {/* `reserve` leaves room for an action button overlaid on the right. */}
+      <div className={clsx("min-w-0 flex-1", reserve && "pr-40")}>
         <div className="flex items-center gap-2 text-sm font-medium">{title}{badge}</div>
         <div className="mt-0.5 text-xs leading-relaxed text-muted">{desc}</div>
       </div>
-      <div className={clsx("mt-1 grid size-5 place-items-center rounded-full ring-1 transition", selected ? "bg-accent-400 text-slate-950 ring-accent-400" : "ring-white/20")}>
+      <div className={clsx("mt-1 grid size-5 place-items-center rounded-full ring-1 transition", selected ? "bg-accent-500 text-white ring-accent-500" : "ring-slate-400/30")}>
         {selected && <Check size={12} strokeWidth={3} />}
       </div>
     </button>
@@ -138,12 +140,11 @@ function WelcomeStep({ draft, patch, onNext }: StepProps & { onNext: () => void 
   return (
     <div className="flex h-full flex-col">
       <div className="mb-6 flex items-center gap-4">
-        <motion.div initial={{ rotate: -12, scale: 0.6 }} animate={{ rotate: 0, scale: 1 }} transition={{ type: "spring", stiffness: 260, damping: 16 }}
-          className="grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-accent-400 to-accent2-500 shadow-xl shadow-accent2-500/30">
-          <Cloud size={28} strokeWidth={2.4} className="text-slate-950" />
+        <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 300, damping: 22 }}>
+          <AppIcon size={56} />
         </motion.div>
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Welcome to <span className="text-gradient">Games Cloud</span></h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Welcome to Games Cloud</h2>
           <p className="mt-1 text-sm text-muted">Your launcher, save vault and crash doctor — on Mac and Windows.</p>
         </div>
       </div>
@@ -170,7 +171,7 @@ function GoogleChoice({ draft, patch }: StepProps) {
   const select = () => patch((s) => ({ ...s, accountMode: "google", googleEmail: g?.email ?? s.googleEmail, storage: { ...s.storage, kind: s.storage.kind === "local" ? "drive_app_data" : s.storage.kind } }));
   return (
     <div className="relative">
-      <Choice selected={draft.accountMode === "google"} disabled={!signedIn} onClick={select} icon={<Cloud size={18} />} title="Sign in with Google"
+      <Choice selected={draft.accountMode === "google"} disabled={!signedIn} onClick={select} icon={<Cloud size={18} />} title="Sign in with Google" reserve={!signedIn && !!g?.configured}
         desc={signedIn ? `Signed in as ${g?.email ?? "your Google account"}. Saves go to Google Drive and follow you to every device.` : g && !g.configured ? g.configError ?? "" : "Back up saves to Google Drive and restore your whole library on a new machine."}
         badge={signedIn ? <Pill tone="good">Connected</Pill> : undefined} />
       {!signedIn && g?.configured && (
@@ -240,7 +241,7 @@ function ScanStep({ os, scan, setScan }: { os: string; scan: EnvScan | null; set
       {!scan && (
         <div className="flex flex-col items-center py-10">
           <motion.div animate={busy ? { rotate: 360 } : { rotate: 0 }} transition={busy ? { repeat: Infinity, duration: 1.6, ease: "linear" } : {}}
-            className="mb-6 grid size-20 place-items-center rounded-3xl bg-white/[0.04] text-accent-300 ring-1 ring-white/10">
+            className="mb-6 grid size-20 place-items-center rounded-3xl bg-white/[0.04] text-accent-300 ring-1 ring-line">
             <ScanSearch size={34} />
           </motion.div>
           <Button variant="primary" onClick={run} disabled={busy}>{busy ? <><Loader2 size={16} className="animate-spin" />Scanning…</> : "Scan now"}</Button>
@@ -249,7 +250,7 @@ function ScanStep({ os, scan, setScan }: { os: string; scan: EnvScan | null; set
         </div>
       )}
       {scan && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="overflow-hidden rounded-2xl bg-black/20 ring-1 ring-white/[0.08]">
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="overflow-hidden rounded-2xl bg-black/20 ring-1 ring-line">
           <div className="flex items-center gap-2 border-b border-line px-5 py-3 text-sm">
             <Check size={15} className="text-emerald-300" />
             Found {scan.bottles.length} bottle{scan.bottles.length === 1 ? "" : "s"} and {scan.gameDirs.length + scan.saveRoots.length} folder{scan.gameDirs.length + scan.saveRoots.length === 1 ? "" : "s"}
@@ -269,7 +270,7 @@ function PrefsStep({ draft, patch, keys, setKeys }: StepProps & { keys: Partial<
   return (
     <>
       <Heading title="Make it yours" sub="Everything here is optional and lives in Settings later. Keys go straight to your OS keychain." />
-      <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl bg-black/20 ring-1 ring-white/[0.08]">
+      <div className="divide-y divide-line overflow-hidden rounded-2xl bg-black/20 ring-1 ring-line">
         <PrefRow icon={<Power size={16} />} title="Run in background" desc="Close to tray / menu bar and sync when games exit.">
           <Toggle checked={draft.ui.runInBackground} onChange={(v) => patch((s) => ({ ...s, ui: { ...s.ui, runInBackground: v } }))} />
         </PrefRow>
@@ -318,7 +319,7 @@ function ImportStep({ game, setGame }: { game: { name: string; source: GameSourc
   return (
     <>
       <Heading title="Add your first game" sub="Optional — pick something you'd hate to lose a save for. You can add more from the Library." />
-      <div className="space-y-4 rounded-2xl bg-black/20 p-5 ring-1 ring-white/[0.08]">
+      <div className="space-y-4 rounded-2xl bg-black/20 p-5 ring-1 ring-line">
         <div className="flex items-center gap-3">
           <div className="grid size-10 place-items-center rounded-xl bg-white/[0.06] text-accent-300"><Plus size={18} /></div>
           <Input value={game.name} onChange={(e) => setGame({ ...game, name: e.target.value })} placeholder="e.g. Stardew Valley" />

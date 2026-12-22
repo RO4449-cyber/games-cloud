@@ -88,7 +88,7 @@ export function Activity() {
         )}
         {items?.length === 0 && (
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mx-auto mt-16 flex max-w-sm flex-col items-center text-center">
-            <div className="mb-5 grid size-16 place-items-center rounded-2xl bg-white/[0.04] text-accent-300 ring-1 ring-white/10"><ActivityIcon size={28} /></div>
+            <div className="mb-5 grid size-16 place-items-center rounded-2xl bg-white/[0.04] text-accent-300 ring-1 ring-line"><ActivityIcon size={28} /></div>
             <p className="text-sm leading-relaxed text-muted">No backups yet. Add save locations to a game — it's backed up automatically each time you stop playing.</p>
           </motion.div>
         )}

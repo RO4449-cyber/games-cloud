@@ -4,7 +4,7 @@ export type AccountMode = "offline" | "google";
 export type StorageKind = "drive_app_data" | "drive_folder" | "local";
 export type AiProvider = "none" | "openai" | "anthropic" | "gemini" | "ollama";
 export type GameSource = "local" | "steam" | "gog" | "epic" | "wine";
-export type Accent = "cyan" | "indigo" | "emerald" | "amber" | "rose";
+export type Accent = "cobalt" | "indigo" | "emerald" | "amber" | "rose";
 export type SyncStatus = "synced" | "syncing" | "queued" | "conflict" | "error" | "offline";
 
 export interface Settings {
