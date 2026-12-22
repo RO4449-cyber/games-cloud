@@ -7,7 +7,7 @@ import { Button } from "./ui";
 
 /** Shown when a game exits non-zero or within 10s of launch. */
 export function CrashPrompt() {
-  const { crash, dismissCrash, setView } = useApp();
+  const { crash, dismissCrash, openDoctor } = useApp();
   const [log, setLog] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,7 +35,7 @@ export function CrashPrompt() {
           )}
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="ghost" onClick={dismissCrash}>Dismiss</Button>
-            <Button variant="primary" onClick={() => { dismissCrash(); setView("doctor"); }}><Stethoscope size={16} />Analyze with Crash Doctor</Button>
+            <Button variant="primary" onClick={() => { const id = crash.sessionId; dismissCrash(); openDoctor(id); }}><Stethoscope size={16} />Analyze with Crash Doctor</Button>
           </div>
         </div>
       )}

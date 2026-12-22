@@ -69,6 +69,8 @@
   input, textarea { @apply select-text; }
   ::selection { background: color-mix(in oklab, var(--color-accent-400) 30%, transparent); }
   *:focus-visible { outline: 2px solid var(--color-accent-300); outline-offset: 2px; border-radius: 8px; }
+  /* Controller focus: programmatic focus isn't always :focus-visible, so show a stronger ring. */
+  body.gamepad-active :focus { outline: 3px solid var(--color-accent-300); outline-offset: 3px; border-radius: 10px; box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-accent-400) 25%, transparent); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.08); border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
   ::-webkit-scrollbar-thumb:hover { background-color: rgb(255 255 255 / 0.16); }

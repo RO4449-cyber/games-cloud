@@ -10,6 +10,7 @@ import type {
   SecretStatus, Settings, SgdbGame,
   Attention, CloudGame, DeviceInfo, DryRun, GameSync, GoogleStatus, Mapping, MappingSuggestion, Pair, QueueItem, QueueReport, Resolution,
   RootSuggestion, SyncReport,
+  AnalysisView, BundlePreview, ContextView, CrashSession, FixPreview, FixResult, SessionSummary, Diagnosis,
 } from "./types";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -82,9 +83,19 @@ export const api = {
   cloudGames: () => call<CloudGame[]>("cloud_games"),
   suggestPairMapping: (gameId: string, deviceId: string, cloudKey: string | null) => call<MappingSuggestion>("suggest_pair_mapping", { gameId, deviceId, cloudKey }),
   dryRunPair: (gameId: string, deviceId: string, cloudKey: string | null, mapping: Mapping) => call<DryRun>("dry_run_pair", { gameId, deviceId, cloudKey, mapping }),
+  // Phase 5: AI Crash Doctor
+  crashSessions: () => call<CrashSession[]>("crash_sessions"),
+  crashContext: (sessionId: string) => call<ContextView>("crash_context", { sessionId }),
+  analyzeCrash: (sessionId: string) => call<AnalysisView>("analyze_crash", { sessionId }),
+  ollamaModels: (url: string) => call<string[]>("ollama_models", { url }),
+  previewFix: (sessionId: string, index: number) => call<FixPreview>("preview_fix", { sessionId, index }),
+  applyFix: (sessionId: string, index: number, token: string) => call<FixResult>("apply_fix", { sessionId, index, token }),
+  undoFix: (backupId: string) => call<string>("undo_fix", { backupId }),
+  supportBundlePreview: (sessionId: string) => call<BundlePreview>("support_bundle_preview", { sessionId }),
+  exportSupportBundle: (sessionId: string, dest: string) => call<BundlePreview>("export_support_bundle", { sessionId, dest }),
 };
 
-export type Events = { "game://started": RunningInfo; "game://exited": GameExited; "backup://done": BackupDone; "library://scanned": ScanReport; "library://artwork": Game; "tray://sync-now": null; "sync://done": SyncReport; "sync://queue": unknown };
+export type Events = { "game://started": RunningInfo; "game://exited": GameExited; "backup://done": BackupDone; "library://scanned": ScanReport; "library://artwork": Game; "tray://sync-now": null; "sync://done": SyncReport; "sync://queue": unknown; "session://summary": SessionSummary };
 
 /** Subscribe to a backend event. Returns an unsubscribe function. */
 export function on<K extends keyof Events>(event: K, cb: (payload: Events[K]) => void): () => void {
@@ -308,6 +319,11 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
         const crashed = crash && !stopped;
         write(LS.sessions, [{ id: info.sessionId, gameId: g.id, startedAt: info.startedAt, endedAt: new Date().toISOString(), exitCode: crashed ? 1 : 0, crashed, tracked: true, logPath: "mock.log" }, ...read<PlaySession[]>(LS.sessions, [])]);
         emit("game://exited", { gameId: g.id, gameName: g.name, sessionId: info.sessionId, durationSeconds: secs, exitCode: crashed ? 1 : 0, crashed, tracked: true, stoppedByUser: stopped, logPath: "mock.log" } satisfies GameExited);
+        if (!crashed) {
+          const snap = { ...mockSnapshot(g, "auto", null), sizeBytes: 3_400_000, archiveBytes: 1_250_000, cloud: mockCloud() ? "queued" : "local" } as Snapshot;
+          const pairs = read<Pair[]>(LS.pairs, []).filter((p) => p.games.some((x) => x.gameId === g.id)).map((p) => p.device.name);
+          setTimeout(() => emit("session://summary", { gameId: g.id, gameName: g.name, durationSeconds: secs, backup: { status: "created", snapshot: snap, verified: true, pruned: 0 }, backupError: null, pairedDevices: pairs } satisfies SessionSummary), 600);
+        }
       };
       running.set(g.id, { info, started: Date.now(), timer: window.setTimeout(() => finish(false), crash ? 2000 : 4000), stop: () => finish(true) });
       setTimeout(() => emit("game://started", info), 0);
@@ -588,6 +604,107 @@ async function mock<T>(cmd: string, a: Record<string, unknown>): Promise<T> {
         snapshotId: "pc-snap", deviceName: "Gaming PC", createdAt: new Date(Date.now() - 95 * 60_000).toISOString(), roots: plans,
         create: count("create"), overwrite: count("overwrite"), unchanged: count("unchanged"), remove: count("remove"), ready: plans.every((p) => p.skipped !== "Not mapped to a folder here"),
       } satisfies DryRun as T;
+    }
+    // ------------------------------------------------ Phase 5: Crash Doctor
+    case "crash_sessions":
+      return sessions.filter((s) => s.endedAt).map((s) => {
+        const g = games.find((x) => x.id === s.gameId);
+        return { id: s.id, gameId: s.gameId, gameName: g?.name ?? "Unknown game", coverUrl: g?.coverUrl ?? null, startedAt: s.startedAt, endedAt: s.endedAt, exitCode: s.exitCode, crashed: s.crashed, hasLog: !!s.logPath, durationSeconds: s.endedAt ? Math.round((Date.parse(s.endedAt) - Date.parse(s.startedAt)) / 1000) : null };
+      }) as T;
+    case "crash_context": {
+      await new Promise((r) => setTimeout(r, 400));
+      const s = sessions.find((x) => x.id === a.sessionId);
+      if (!s) throw "That session no longer exists";
+      const g = find(s.gameId);
+      const st = read<Settings | null>(LS.settings, null) ?? defaults();
+      const provider = st.ai.provider;
+      const dest = provider === "none" ? "none" : provider === "ollama" ? "local" : "cloud";
+      const keys = read<Record<string, string>>(LS.secrets, {});
+      const keyName = { openai: "openai_api_key", anthropic: "anthropic_api_key", gemini: "gemini_api_key" }[provider as string];
+      const redact = dest === "cloud" || st.ai.redactSecrets;
+      const u = redact ? "<user>" : "alex";
+      const text = `# Crash report: ${g.name}\n\n- Launcher source: ${g.source}\n- Exit: code ${s.exitCode ?? "unknown"}\n- Ran for: 2s\n- Flagged as crash: yes\n- Launch arguments: ${g.launchArgs || "(none)"}\n- OS: macos 26.1 (aarch64)\n- GPU: Apple M3 Pro\n- Compatibility layer: crossover (wine-9.0 CrossOver 25.1)\n- Graphics backend: dxvk\n\n## Files\n- [session-log] /Users/${u}/Library/Application Support/com.gamescloud.desktop/logs/${g.id}/20261221T101500Z.log (session_log)\n- [log-0] /Users/${u}/…/Game/x_d3d11.log (wine_log)\n- [config-0] /Users/${u}/…/AppData/Local/Game/Saved/Config/Engine.ini (config)\n\n## [session-log] session_log\n\`\`\`\n0024:err:module:import_dll Library d3d11.dll not found\nwine: loading C:\\\\users\\\\${redact ? "<user>" : "alex"}\\\\AppData\\\\Local\\\\Game\nAuthorization: Bearer ${redact ? "<redacted>" : "ya29.a0AfH6SMBx9kQ2"}\n\`\`\`\n\n## [config-0] config — Engine.ini\n\`\`\`\n[/Script/Engine.RendererSettings]\nr.DefaultFeature.AntiAliasing=2\nr.RHICmdBypass=0\n\`\`\`\n`;
+      const counts: Record<string, number> = redact ? { paths: 4, tokens: 1, usernames: 1 } : {};
+      return {
+        context: {
+          gameId: g.id, gameName: g.name, source: g.source, launchArgs: g.launchArgs, envKeys: Object.keys(g.env ?? {}),
+          session: { id: s.id, startedAt: s.startedAt, endedAt: s.endedAt, exitCode: s.exitCode, durationSeconds: 2, crashed: s.crashed },
+          system: { os: "macos", osVersion: "macOS 26.1", arch: "aarch64", gpu: "Apple M3 Pro", runner: g.source === "wine" ? "crossover" : null, wineVersion: g.source === "wine" ? "wine-9.0 (CrossOver 25.1)" : null, graphicsBackend: g.source === "wine" ? "dxvk" : null },
+          files: [
+            { id: "session-log", kind: "session_log", name: "20261221T101500Z.log", path: `~/Library/Application Support/com.gamescloud.desktop/logs/${g.id}/20261221T101500Z.log`, sizeBytes: 182_330, includedBytes: 65_420, truncated: true, skipped: null },
+            { id: "log-0", kind: "wine_log", name: "x_d3d11.log", path: "~/…/Game/x_d3d11.log", sizeBytes: 3_110, includedBytes: 3_110, truncated: false, skipped: null },
+            { id: "log-1", kind: "crash_report", name: "wine64-preloader-2026-12-21-101502.ips", path: "~/Library/Logs/DiagnosticReports/wine64-preloader-2026-12-21-101502.ips", sizeBytes: 48_200, includedBytes: 32_700, truncated: true, skipped: null },
+            { id: "config-0", kind: "config", name: "Engine.ini", path: "~/…/Saved/Config/Engine.ini", sizeBytes: 412, includedBytes: 412, truncated: false, skipped: null },
+            { id: "config-1", kind: "config", name: "GameUserSettings.ini", path: "~/…/Saved/Config/GameUserSettings.ini", sizeBytes: 220_000, includedBytes: 0, truncated: false, skipped: "Larger than 64 KB" },
+          ],
+        },
+        payload: { text, sha256: "9f2c4e1ab07d3c55e1f0a9b2c8d4e6f7a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", redacted: redact, report: { counts } },
+        provider, model: st.ai.model || { anthropic: "claude-opus-5-5", openai: "gpt-5", gemini: "gemini-2.5-flash", ollama: "llama3.1", none: "" }[provider],
+        destination: dest, keyPresent: !keyName || !!keys[keyName],
+        lastGoodSnapshot: read<Snapshot[]>(LS.snaps, []).filter((x) => x.gameId === g.id && x.createdAt < s.startedAt)[0] ?? null,
+      } satisfies ContextView as T;
+    }
+    case "analyze_crash": {
+      await new Promise((r) => setTimeout(r, 1800));
+      const st = read<Settings | null>(LS.settings, null) ?? defaults();
+      if (st.ai.provider === "none") throw "Choose an AI provider in Settings → AI Crash Doctor first";
+      const blank = { fileId: "", find: "", replace: "", launchArgs: "", envKey: "", envValue: "", graphicsBackend: "", steps: [] as string[] };
+      const diagnosis: Diagnosis = {
+        summary: "The game couldn't load Direct3D 11: DXVK's d3d11.dll isn't installed in this bottle, so Wine aborts before the first frame.",
+        confidence: "high",
+        causes: [
+          { title: "d3d11.dll missing from the bottle", detail: "The bottle is set to DXVK, but DXVK's DLLs aren't in system32, so the game's import of d3d11.dll fails.", evidence: "err:module:import_dll Library d3d11.dll not found" },
+          { title: "Renderer setting forces a D3D11 feature level", detail: "Engine.ini pins the RHI command bypass, which some Wine builds mishandle.", evidence: "r.RHICmdBypass=0" },
+        ],
+        fixes: [
+          { ...blank, kind: "graphics_backend", title: "Switch the graphics backend to D3DMetal", rationale: "D3DMetal ships with CrossOver and provides d3d11 natively on Apple silicon.", risk: "low", graphicsBackend: "d3dmetal" },
+          { ...blank, kind: "config_edit", title: "Remove the RHI bypass override", rationale: "Let the engine choose its default command path.", risk: "low", fileId: "config-0", find: "r.RHICmdBypass=0\n", replace: "" },
+          { ...blank, kind: "launch_args", title: "Force DirectX 11 mode", rationale: "Skips the DirectX 12 probe that fails under Wine.", risk: "low", launchArgs: "-dx11" },
+          { ...blank, kind: "restore_snapshot", title: "Restore the last good save", rationale: "Only if the crash keeps happening after the fixes above.", risk: "medium" },
+          { ...blank, kind: "manual", title: "Reinstall DXVK in the bottle", rationale: "If you prefer DXVK, put its DLLs back.", risk: "medium", steps: ["Open CrossOver → the bottle → Install Software", "Search for DXVK and install it", "Launch the game again"] },
+        ],
+      };
+      return { diagnosis, provider: st.ai.provider, model: st.ai.model || "claude-opus-5-5", payloadSha256: "9f2c4e1ab07d3c55e1f0a9b2c8d4e6f7a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", payloadBytes: 18_240, redacted: st.ai.provider !== "ollama" || st.ai.redactSecrets, redactions: 6 } satisfies AnalysisView as T;
+    }
+    case "ollama_models":
+      await new Promise((r) => setTimeout(r, 300));
+      return ["llama3.1:8b", "qwen2.5-coder:14b"] as T;
+    case "preview_fix": {
+      const i = a.index as number;
+      const base = { snapshot: null, steps: [] as string[], diff: [], changes: [], blocked: null, token: `tok-${i}` };
+      const previews: FixPreview[] = [
+        { ...base, kind: "graphics_backend", title: "Switch the graphics backend to D3DMetal", target: "Launch settings", changes: [{ label: "Graphics backend", before: "dxvk", after: "d3dmetal" }] },
+        { ...base, kind: "config_edit", title: "Remove the RHI bypass override", target: "~/Library/Application Support/CrossOver/Bottles/Steam/drive_c/users/crossover/AppData/Local/Game/Saved/Config/Engine.ini", diff: [
+          { tag: "equal", oldLine: 1, newLine: 1, text: "[/Script/Engine.RendererSettings]" },
+          { tag: "equal", oldLine: 2, newLine: 2, text: "r.DefaultFeature.AntiAliasing=2" },
+          { tag: "delete", oldLine: 3, newLine: null, text: "r.RHICmdBypass=0" },
+          { tag: "equal", oldLine: 4, newLine: 3, text: "" },
+          { tag: "equal", oldLine: 5, newLine: 4, text: "[Core.System]" },
+        ] },
+        { ...base, kind: "launch_args", title: "Force DirectX 11 mode", target: "Launch settings", changes: [{ label: "Launch arguments", before: "", after: "-dx11" }] },
+        { ...base, kind: "restore_snapshot", title: "Restore the last good save", target: "Saves", snapshot: read<Snapshot[]>(LS.snaps, [])[0] ?? null, blocked: read<Snapshot[]>(LS.snaps, []).length ? null : "There's no backup from before this session to restore", token: read<Snapshot[]>(LS.snaps, []).length ? "tok-3" : null },
+        { ...base, kind: "manual", title: "Reinstall DXVK in the bottle", target: "", steps: ["Open CrossOver → the bottle → Install Software", "Search for DXVK and install it", "Launch the game again"], token: null },
+      ];
+      await new Promise((r) => setTimeout(r, 250));
+      return previews[i] as T;
+    }
+    case "apply_fix":
+      await new Promise((r) => setTimeout(r, 600));
+      if (a.token !== `tok-${a.index}`) throw "Something changed since the preview — review the fix again before applying";
+      return ({ 0: { message: "Updated launch settings", backupId: "fb-0", safetySnapshotId: null }, 1: { message: "Updated Engine.ini (the original is backed up)", backupId: "fb-1", safetySnapshotId: null }, 2: { message: "Updated launch settings", backupId: "fb-2", safetySnapshotId: null }, 3: { message: "Restored 4 files from the backup", backupId: null, safetySnapshotId: "safety-1" } } as Record<number, FixResult>)[a.index as number] as T;
+    case "undo_fix":
+      await new Promise((r) => setTimeout(r, 300));
+      return "Undid the fix" as T;
+    case "support_bundle_preview":
+    case "export_support_bundle": {
+      await new Promise((r) => setTimeout(r, 500));
+      return { entries: [
+        { name: "summary.md", source: "Crash summary", bytes: 1_820, redactions: 3 },
+        { name: "context.json", source: "Session, system and file list", bytes: 2_410, redactions: 5 },
+        { name: "files/01-session_log-20261221T101500Z.log.txt", source: "/Users/<user>/Library/Application Support/com.gamescloud.desktop/logs/…", bytes: 65_420, redactions: 4 },
+        { name: "files/02-wine_log-x_d3d11.log.txt", source: "/Users/<user>/…/x_d3d11.log", bytes: 3_110, redactions: 0 },
+        { name: "files/03-config-Engine.ini.txt", source: "/Users/<user>/…/Engine.ini", bytes: 412, redactions: 0 },
+      ], totalBytes: 73_172, report: { counts: { paths: 7, tokens: 1, usernames: 2, emails: 2 } } } satisfies BundlePreview as T;
     }
     case "vault_import": {
       const t = String(a.text).trim();

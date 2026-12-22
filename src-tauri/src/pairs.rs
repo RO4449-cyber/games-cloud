@@ -113,6 +113,18 @@ pub fn delete_pair(conn: &Connection, pair_id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Names of the other devices this game is shared with through Sync Pairs.
+pub fn paired_devices_for_game(conn: &Connection, game_id: &str) -> AppResult<Vec<String>> {
+    let mut st = conn.prepare(
+        "SELECT DISTINCT d.name FROM sync_pair_games s
+         JOIN sync_pairs p ON p.id = s.pair_id
+         JOIN devices d ON (d.id = p.device_a OR d.id = p.device_b) AND d.is_self = 0
+         WHERE s.game_id = ?1 ORDER BY d.name",
+    )?;
+    let names = st.query_map([game_id], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(names)
+}
+
 pub fn list_pairs(conn: &Connection, self_id: &str) -> AppResult<Vec<Pair>> {
     let all = devices(conn)?;
     let mut stmt = conn.prepare("SELECT id, device_a, device_b, created_at FROM sync_pairs ORDER BY created_at")?;

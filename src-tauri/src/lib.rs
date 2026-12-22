@@ -2,7 +2,12 @@ mod backup;
 mod commands;
 mod cloud;
 mod cloud_cmds;
+mod ai;
+mod crash;
 mod db;
+mod doctor_cmds;
+mod fixes;
+mod redact;
 mod drive;
 #[cfg(test)]
 mod fake_drive;
@@ -39,6 +44,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(launcher::Running::default())
+        .manage(doctor_cmds::Doctor::default())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
@@ -135,6 +141,15 @@ pub fn run() {
             commands::import_save_zip,
             commands::verify_snapshots,
             commands::storage_info,
+            doctor_cmds::crash_sessions,
+            doctor_cmds::crash_context,
+            doctor_cmds::analyze_crash,
+            doctor_cmds::ollama_models,
+            doctor_cmds::preview_fix,
+            doctor_cmds::apply_fix,
+            doctor_cmds::undo_fix,
+            doctor_cmds::support_bundle_preview,
+            doctor_cmds::export_support_bundle,
             cloud_cmds::google_status,
             cloud_cmds::google_sign_in,
             cloud_cmds::google_cancel_sign_in,

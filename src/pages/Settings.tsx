@@ -410,31 +410,66 @@ function SecretField({ name, status, onSaved, placeholder }: { name: SecretName;
 const AI_KEY: Partial<Record<AiProvider, SecretName>> = { openai: "openai_api_key", anthropic: "anthropic_api_key", gemini: "gemini_api_key" };
 
 function AiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => void }) {
-  const { settings: s, saveSettings } = useApp();
+  const { settings: s, saveSettings, toast } = useApp();
+  const [models, setModels] = useState<string[] | null>(null);
+  const [detecting, setDetecting] = useState(false);
   if (!s) return null;
   const key = AI_KEY[s.ai.provider];
+  const local = s.ai.provider === "ollama";
+  const detect = async () => {
+    setDetecting(true);
+    try {
+      const m = await api.ollamaModels(s.ai.ollamaUrl);
+      setModels(m);
+      if (!m.length) toast("Ollama is running but has no models — run `ollama pull llama3.1`", "info");
+    } catch (e) {
+      toast(String(e), "error");
+    } finally {
+      setDetecting(false);
+    }
+  };
   return (
     <>
       <Section title="Provider">
         <Row icon={<Bot size={17} />} title="AI provider" desc="Bring your own key, or run fully local with Ollama.">
-          <Segmented value={s.ai.provider} onChange={(provider) => saveSettings((x) => ({ ...x, ai: { ...x.ai, provider } }))}
+          <Segmented value={s.ai.provider} onChange={(provider) => { setModels(null); saveSettings((x) => ({ ...x, ai: { ...x.ai, provider, model: null } })); }}
             options={[{ value: "none", label: "Off" }, { value: "openai", label: "OpenAI" }, { value: "anthropic", label: "Claude" }, { value: "gemini", label: "Gemini" }, { value: "ollama", label: "Ollama" }]} />
         </Row>
-        {key && <Row icon={<KeyRound size={17} />} title="API key" desc="Stored in the OS keychain, never in the database."><SecretField name={key} status={secrets} onSaved={onSecret} placeholder="Paste API key" /></Row>}
-        {s.ai.provider === "ollama" && (
-          <Row title="Ollama URL">
-            <Input className="w-64" value={s.ai.ollamaUrl} onChange={(e) => saveSettings((x) => ({ ...x, ai: { ...x.ai, ollamaUrl: e.target.value } }))} />
+        {key && <Row icon={<KeyRound size={17} />} title="API key" desc="Stored in the OS keychain, never in the database or the app's UI."><SecretField name={key} status={secrets} onSaved={onSecret} placeholder="Paste API key" /></Row>}
+        {local && (
+          <Row title="Ollama URL" desc="Usually http://localhost:11434.">
+            <div className="flex items-center gap-2">
+              <Input className="w-56" value={s.ai.ollamaUrl} onChange={(e) => saveSettings((x) => ({ ...x, ai: { ...x.ai, ollamaUrl: e.target.value } }))} />
+              <Button size="sm" variant="secondary" onClick={detect} disabled={detecting}>{detecting ? <Loader2 size={13} className="animate-spin" /> : <ScanSearch size={13} />}Detect</Button>
+            </div>
+          </Row>
+        )}
+        {s.ai.provider !== "none" && (
+          <Row title="Model" desc={local ? "Leave empty to use the first installed model." : `Leave empty for the default (${AI_DEFAULT_MODEL[s.ai.provider]}).`}>
+            {local && models?.length ? (
+              <select className="h-9 w-64 rounded-lg bg-white/[0.04] px-2 text-sm ring-1 ring-white/10" value={s.ai.model ?? ""} onChange={(e) => saveSettings((x) => ({ ...x, ai: { ...x.ai, model: e.target.value || null } }))}>
+                <option value="">First installed model</option>
+                {models.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            ) : (
+              <Input className="w-64" placeholder={AI_DEFAULT_MODEL[s.ai.provider] || "e.g. llama3.1"} value={s.ai.model ?? ""} onChange={(e) => saveSettings((x) => ({ ...x, ai: { ...x.ai, model: e.target.value.trim() || null } }))} />
+            )}
           </Row>
         )}
       </Section>
       <Section title="Privacy">
-        <Row icon={<ShieldCheck size={17} />} title="Secret redaction" desc="Strip usernames, home paths, API keys and tokens from logs before they reach a cloud AI provider.">
+        <Row icon={<ShieldCheck size={17} />} title="Cloud providers" desc="Reports sent to OpenAI, Claude or Gemini are always redacted first: usernames, home paths, e-mails, tokens, API keys and cookies are replaced with placeholders. You can inspect the exact payload before sending.">
+          <Pill tone="good">Always on</Pill>
+        </Row>
+        <Row icon={<Lock size={17} />} title="Redact for local Ollama too" desc="Ollama runs on your machine, so nothing leaves it either way. Turn off to give the model unredacted paths.">
           <Toggle checked={s.ai.redactSecrets} onChange={(v) => saveSettings((x) => ({ ...x, ai: { ...x.ai, redactSecrets: v } }))} />
         </Row>
       </Section>
     </>
   );
 }
+
+const AI_DEFAULT_MODEL: Record<AiProvider, string> = { none: "", openai: "gpt-5", anthropic: "claude-opus-5-5", gemini: "gemini-2.5-flash", ollama: "" };
 
 const ACCENTS: { value: Accent; label: string; from: string; to: string }[] = [
   { value: "cyan", label: "Cyan", from: "#22d3ee", to: "#8b5cf6" },
@@ -511,7 +546,7 @@ function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
         </Row>
       </Section>
       <Section title="Controller">
-        <Row icon={<Gamepad2 size={17} />} title="Gamepad navigation" desc="Navigate and launch with an Xbox or PlayStation controller.">
+        <Row icon={<Gamepad2 size={17} />} title="Gamepad navigation" desc="D-pad or left stick moves, A selects, B goes back, LB / RB switch sections. Works across the library and dialogs.">
           <Toggle checked={s.ui.gamepadNavigation} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, gamepadNavigation: v } }))} />
         </Row>
       </Section>

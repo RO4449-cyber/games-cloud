@@ -459,7 +459,7 @@ fn publish(ctx: &Ctx, cloud: &Cloud, game_id: &str, meta: &SnapshotMeta) -> AppR
         }
         let e = m.games.entry(key.clone()).or_default();
         e.name = name.clone();
-        if e.by_device.get(&self_id).map_or(true, |l| l.created_at < mine.created_at) {
+        if e.by_device.get(&self_id).is_none_or(|l| l.created_at < mine.created_at) {
             e.by_device.insert(self_id.clone(), mine.clone());
         }
         match &e.latest {

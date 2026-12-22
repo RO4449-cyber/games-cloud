@@ -1,10 +1,10 @@
 import { create } from "zustand";
 import { api, on } from "./api";
-import type { ScanReport, AppInfo, Game, GameExited, GameUpdate, NewGame, RunningInfo, Settings, SyncReport } from "./types";
+import type { ScanReport, AppInfo, Game, GameExited, GameUpdate, NewGame, RunningInfo, SessionSummary, Settings, SyncReport } from "./types";
 
 export type View = "library" | "favorites" | "recent" | "activity" | "doctor" | "settings" | "game";
 
-export interface Toast { id: number; tone: "info" | "error" | "good"; text: string }
+export interface Toast { id: number; tone: "info" | "error" | "good"; text: string; summary?: SessionSummary }
 
 interface AppStore {
   ready: boolean;
@@ -51,6 +51,9 @@ interface AppStore {
   /** Settings tab to show when Settings opens next (deep links). */
   settingsTab: string | null;
   openSettings: (tab: string) => void;
+  /** Session the Crash Doctor drawer should open on (deep link from the crash prompt). */
+  doctorSessionId: string | null;
+  openDoctor: (sessionId: string | null) => void;
 }
 
 let unsubscribers: (() => void)[] = [];
@@ -105,7 +108,7 @@ export const useApp = create<AppStore>((set, get) => ({
         const games = await api.listGames();
         set({ games });
         if (e.crashed) set({ crash: e });
-        else if (e.tracked && e.durationSeconds > 0) get().toast(`${e.gameName} — session ${formatDuration(e.durationSeconds)}`, "good");
+        // Tracked sessions get a fuller summary (session://summary) once the backup is done.
       }),
       // Background scan at startup (Rust side).
       on("library://scanned", async (rep) => {
@@ -121,10 +124,15 @@ export const useApp = create<AppStore>((set, get) => ({
       on("backup://done", async (d) => {
         set({ games: await api.listGames(), backupTick: get().backupTick + 1 });
         const o = d.outcome;
+        // Success is reported in the post-session summary.
         if (d.error) get().toast(`${d.gameName}: backup failed — ${d.error}`, "error");
-        else if (o?.status === "created")
-          get().toast(`${d.gameName} backed up · ${formatBytes(o.snapshot.sizeBytes)} → ${formatBytes(o.snapshot.archiveBytes)}${o.verified ? " · SHA-256 verified" : ""}`, "good");
         else if (o?.status === "blocked") get().toast(`${d.gameName}: backup paused — ${o.warnings[0]}. Review it in the Saves tab.`, "error");
+      }),
+      on("session://summary", (summary) => {
+        if (summary.durationSeconds <= 0 && !summary.backup) return;
+        const id = ++toastSeq;
+        set({ toasts: [...get().toasts, { id, text: `${summary.gameName} — session ${formatDuration(summary.durationSeconds)}`, tone: summary.backupError ? "error" : "good", summary }] });
+        setTimeout(() => get().dropToast(id), 7000);
       }),
     ];
   },
@@ -186,6 +194,8 @@ export const useApp = create<AppStore>((set, get) => ({
     setTimeout(() => get().dropToast(id), tone === "error" ? 6000 : 4000);
   },
   dropToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  doctorSessionId: null,
+  openDoctor: (doctorSessionId) => set({ doctorSessionId, view: "doctor" }),
   syncing: false,
   syncNow: async () => {
     if (get().syncing) return;

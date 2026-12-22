@@ -1,15 +1,16 @@
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { Loader2, Stethoscope } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useEffect } from "react";
 import { AttentionModal } from "./components/CloudDialogs";
 import { CrashPrompt } from "./components/CrashPrompt";
 import { Sidebar } from "./components/Sidebar";
 import { Toasts } from "./components/Toasts";
 import { Activity as ActivityPage } from "./pages/Activity";
-import { ComingSoon } from "./pages/ComingSoon";
+import { CrashDoctor } from "./pages/CrashDoctor";
 import { GameDetail } from "./pages/GameDetail";
 import { Library } from "./pages/Library";
 import { SettingsPage } from "./pages/Settings";
+import { useGamepad } from "./lib/gamepad";
 import { useApp } from "./lib/store";
 import { SetupWizard } from "./wizard/SetupWizard";
 
@@ -19,6 +20,7 @@ export default function App() {
   // Accent theme: CSS variables keyed off <html data-accent>, so every surface updates live.
   const accent = settings?.ui.accent ?? "cyan";
   useEffect(() => { document.documentElement.dataset.accent = accent; }, [accent]);
+  useGamepad(!!settings?.ui.gamepadNavigation && !!settings?.onboardingComplete);
 
   if (!ready) {
     return <div className="grid h-full place-items-center"><Loader2 className="animate-spin text-muted" /></div>;
@@ -67,11 +69,7 @@ function Shell() {
             {view === "game" && <GameDetail />}
             {view === "settings" && <SettingsPage />}
             {view === "activity" && <ActivityPage />}
-            {view === "doctor" && (
-              <ComingSoon title="Crash Doctor" phase={5} icon={<Stethoscope size={28} />}>
-                When a game crashes, Games Cloud bundles the log tail, redacts secrets and asks your chosen AI for a diagnosis with 1-click fixes.
-              </ComingSoon>
-            )}
+            {view === "doctor" && <CrashDoctor />}
           </motion.div>
         </AnimatePresence>
       </main>

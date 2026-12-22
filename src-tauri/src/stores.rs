@@ -212,7 +212,7 @@ pub fn scan_steam(steamapps: &[PathBuf], librarycache: Option<&Path>) -> Vec<Sto
             let (Some(id), Some(name)) = (app.str("appid"), app.str("name")) else { continue };
             let installdir = app.str("installdir").unwrap_or(name);
             // StateFlags bit 4 = fully installed. Missing flags: assume installed.
-            let installed = app.str("StateFlags").and_then(|f| f.parse::<u32>().ok()).map_or(true, |f| f & 4 != 0);
+            let installed = app.str("StateFlags").and_then(|f| f.parse::<u32>().ok()).is_none_or(|f| f & 4 != 0);
             if !installed || steam_is_tool(id, name) || !seen.insert(id.to_string()) {
                 continue;
             }
@@ -313,7 +313,7 @@ fn gog_info_in(dir: &Path) -> Option<GogInfo> {
         .collect();
     // The base game is the one whose rootGameId is itself (or unset); DLC point elsewhere.
     infos.sort_by_key(|i| i.root_game_id.as_ref().is_some_and(|r| r != &i.game_id));
-    infos.into_iter().next().filter(|i| i.root_game_id.as_ref().map_or(true, |r| r == &i.game_id))
+    infos.into_iter().next().filter(|i| i.root_game_id.as_ref().is_none_or(|r| r == &i.game_id))
 }
 
 /// GOG games under `candidates`. Each candidate may be an install folder, a
@@ -330,7 +330,7 @@ pub fn scan_gog(candidates: &[PathBuf]) -> Vec<StoreGame> {
         let task = info
             .play_tasks
             .iter()
-            .filter(|t| t.kind.as_deref().map_or(true, |k| k == "FileTask") && t.category.as_deref().map_or(true, |c| c == "game"))
+            .filter(|t| t.kind.as_deref().is_none_or(|k| k == "FileTask") && t.category.as_deref().is_none_or(|c| c == "game"))
             .max_by_key(|t| t.is_primary);
         let (exec, args, cwd) = if is_app {
             (Some(install.to_path_buf()), String::new(), None)

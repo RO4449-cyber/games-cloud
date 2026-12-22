@@ -286,7 +286,7 @@ impl Context {
 fn rule_applies(rule: &FileRule, ctx: &Context) -> bool {
     rule.when.is_empty()
         || rule.when.iter().any(|w| {
-            w.os.as_deref().map_or(true, |os| os == ctx.os)
+            w.os.as_deref().is_none_or(|os| os == ctx.os)
                 && match (w.store.as_deref(), ctx.store) {
                     (Some(want), Some(have)) => want == have,
                     _ => true,

@@ -385,8 +385,37 @@ fn finish(app: &AppHandle, rg: &RunningGame, name: &str, exit_code: Option<i32>,
         crate::tray::show_main(app);
     }
     if tracked {
-        auto_backup(app, &rg.game_id, name);
+        let done = auto_backup(app, &rg.game_id, name);
+        if !crashed {
+            emit_summary(app, &rg.game_id, name, secs, done);
+        }
     }
+}
+
+/// What the post-session toast shows.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    pub game_id: String,
+    pub game_name: String,
+    pub duration_seconds: i64,
+    /// `None` when the game has no save locations.
+    pub backup: Option<crate::backup::BackupOutcome>,
+    pub backup_error: Option<String>,
+    /// Paired devices this game is shared with.
+    pub paired_devices: Vec<String>,
+}
+
+fn emit_summary(app: &AppHandle, game_id: &str, name: &str, secs: i64, done: Option<BackupDone>) {
+    let paired_devices = app
+        .state::<AppState>()
+        .db
+        .lock()
+        .ok()
+        .and_then(|c| crate::pairs::paired_devices_for_game(&c, game_id).ok())
+        .unwrap_or_default();
+    let (backup, backup_error) = done.map(|d| (d.outcome, d.error)).unwrap_or((None, None));
+    let _ = app.emit("session://summary", SessionSummary { game_id: game_id.into(), game_name: name.into(), duration_seconds: secs, backup, backup_error, paired_devices });
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -399,7 +428,7 @@ pub struct BackupDone {
 }
 
 /// Back up a game's saves after a session. Games without save locations are skipped.
-fn auto_backup(app: &AppHandle, game_id: &str, name: &str) {
+fn auto_backup(app: &AppHandle, game_id: &str, name: &str) -> Option<BackupDone> {
     let state = app.state::<AppState>();
     let has_paths = state
         .db
@@ -408,7 +437,7 @@ fn auto_backup(app: &AppHandle, game_id: &str, name: &str) {
         .and_then(|c| crate::savepaths::list(&c, game_id).ok())
         .is_some_and(|p| !p.is_empty());
     if !has_paths {
-        return;
+        return None;
     }
     let result = crate::commands::backup_ctx(&state).and_then(|ctx| {
         crate::backup::backup(&ctx, crate::backup::BackupRequest { game_id, kind: "auto", tag: None, force: false })
@@ -422,7 +451,9 @@ fn auto_backup(app: &AppHandle, game_id: &str, name: &str) {
             (None, Some(e.to_string()))
         }
     };
-    let _ = app.emit("backup://done", BackupDone { game_id: game_id.into(), game_name: name.into(), outcome, error });
+    let done = BackupDone { game_id: game_id.into(), game_name: name.into(), outcome, error };
+    let _ = app.emit("backup://done", done.clone());
+    Some(done)
 }
 
 fn set_tray_tooltip(app: &AppHandle, playing: Option<&str>) {

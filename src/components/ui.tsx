@@ -66,13 +66,16 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
 
 export function Row({ title, desc, children, icon }: { title: string; desc?: ReactNode; children?: ReactNode; icon?: ReactNode }) {
   return (
-    <div className="flex items-center gap-4 px-5 py-4">
-      {icon && <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-muted">{icon}</div>}
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-slate-100">{title}</div>
-        {desc && <div className="mt-0.5 text-xs leading-relaxed text-muted">{desc}</div>}
+    // Controls wrap under the text when the row is too narrow, instead of squeezing it.
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+      <div className="flex min-w-[min(100%,15rem)] flex-1 basis-60 items-center gap-4">
+        {icon && <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-muted">{icon}</div>}
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium text-slate-100">{title}</div>
+          {desc && <div className="mt-0.5 text-xs leading-relaxed text-muted">{desc}</div>}
+        </div>
       </div>
-      {children}
+      {children && <div className="ml-auto flex max-w-full shrink-0 items-center">{children}</div>}
     </div>
   );
 }

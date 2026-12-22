@@ -3,7 +3,7 @@ name = "games-cloud"
 version = "0.1.0"
 description = "Games Cloud — game launcher, cloud save manager & AI crash doctor"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.94.1"
 
 [lib]
 name = "games_cloud_lib"
@@ -44,6 +44,10 @@ uuid = { version = "1.20.0", features = ["v4", "serde"] }
 walkdir = "2.5.1"
 zip = { version = "4.2.0", default-features = false, features = ["deflate"] }
 zstd = "0.14.5"
+anthropic = { version = "0.3.0", features = ["schemars"] }
+regex = "1.13.2"
+similar = "3.3.0"
+schemars = "1.2"
 
 [profile.release]
 codegen-units = 1
@@ -56,4 +60,5 @@ strip = true
 winreg = "0.55"
 
 [dev-dependencies]
+anthropic = { version = "0.3.0", features = ["test-util", "schemars"] }
 tiny_http = "0.12"

@@ -205,3 +205,44 @@ export interface DryRun {
   snapshotId: string; deviceName: string; createdAt: string; roots: RootPlan[];
   create: number; overwrite: number; unchanged: number; remove: number; ready: boolean;
 }
+
+// ---------------------------------------------------------------- Phase 5: AI Crash Doctor
+
+export interface CrashSession {
+  id: string; gameId: string; gameName: string; coverUrl: string | null; startedAt: string; endedAt: string | null;
+  exitCode: number | null; crashed: boolean; hasLog: boolean; durationSeconds: number | null;
+}
+export type ContextFileKind = "session_log" | "crash_report" | "wine_log" | "config";
+export interface ContextFile {
+  id: string; kind: ContextFileKind; name: string; path: string; sizeBytes: number; includedBytes: number; truncated: boolean; skipped: string | null;
+}
+export interface SystemInfo { os: string; osVersion: string; arch: string; gpu: string | null; runner: string | null; wineVersion: string | null; graphicsBackend: string | null }
+export interface CrashContext {
+  gameId: string; gameName: string; source: string; launchArgs: string; envKeys: string[];
+  session: { id: string; startedAt: string; endedAt: string | null; exitCode: number | null; durationSeconds: number | null; crashed: boolean };
+  system: SystemInfo; files: ContextFile[];
+}
+export interface RedactionReport { counts: Record<string, number> }
+export interface Payload { text: string; sha256: string; redacted: boolean; report: RedactionReport }
+export type AiDestination = "cloud" | "local" | "none";
+export interface ContextView {
+  context: CrashContext; payload: Payload; provider: AiProvider; model: string; destination: AiDestination; keyPresent: boolean; lastGoodSnapshot: Snapshot | null;
+}
+export type FixKind = "config_edit" | "launch_args" | "env_var" | "graphics_backend" | "restore_snapshot" | "manual";
+export type Level = "low" | "medium" | "high";
+export interface Fix {
+  kind: FixKind; title: string; rationale: string; risk: Level; fileId: string; find: string; replace: string;
+  launchArgs: string; envKey: string; envValue: string; graphicsBackend: string; steps: string[];
+}
+export interface Diagnosis { summary: string; confidence: Level; causes: { title: string; detail: string; evidence: string }[]; fixes: Fix[] }
+export interface AnalysisView { diagnosis: Diagnosis; provider: AiProvider; model: string; payloadSha256: string; payloadBytes: number; redacted: boolean; redactions: number }
+export interface DiffLine { tag: "equal" | "insert" | "delete" | "skip"; oldLine: number | null; newLine: number | null; text: string }
+export interface FixPreview {
+  kind: FixKind; title: string; target: string; diff: DiffLine[]; changes: { label: string; before: string; after: string }[];
+  snapshot: Snapshot | null; steps: string[]; token: string | null; blocked: string | null;
+}
+export interface FixResult { message: string; backupId: string | null; safetySnapshotId: string | null }
+export interface BundlePreview { entries: { name: string; source: string; bytes: number; redactions: number }[]; totalBytes: number; report: RedactionReport }
+export interface SessionSummary {
+  gameId: string; gameName: string; durationSeconds: number; backup: BackupOutcome | null; backupError: string | null; pairedDevices: string[];
+}
