@@ -434,26 +434,29 @@ pub struct Roots {
 }
 
 pub fn default_roots() -> Roots {
-    let home = dirs::home_dir().unwrap_or_default();
-    #[allow(unused_mut)]
-    let mut steam_root: Option<PathBuf> = None;
-    let mut gog = Vec::new();
-    let mut epic = None;
-
-    if cfg!(target_os = "macos") {
-        steam_root = Some(home.join("Library/Application Support/Steam"));
-        gog = vec![PathBuf::from("/Applications"), home.join("Applications"), PathBuf::from("/Applications/GOG Games")];
-        epic = Some(home.join("Library/Application Support/Epic/EpicGamesLauncher/Data/Manifests"));
-    }
     #[cfg(windows)]
-    {
+    let (steam_root, gog, epic) = {
         let pf86 = std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into());
         let program_data = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
-        steam_root = win::steam_path().or_else(|| Some(PathBuf::from(&pf86).join("Steam")));
-        gog = win::gog_paths();
+        let mut gog = win::gog_paths();
         gog.extend([PathBuf::from(r"C:\GOG Games"), PathBuf::from(&pf86).join(r"GOG Galaxy\Games")]);
-        epic = Some(PathBuf::from(program_data).join(r"Epic\EpicGamesLauncher\Data\Manifests"));
-    }
+        (
+            win::steam_path().or_else(|| Some(PathBuf::from(&pf86).join("Steam"))),
+            gog,
+            Some(PathBuf::from(program_data).join(r"Epic\EpicGamesLauncher\Data\Manifests")),
+        )
+    };
+    #[cfg(target_os = "macos")]
+    let (steam_root, gog, epic) = {
+        let home = dirs::home_dir().unwrap_or_default();
+        (
+            Some(home.join("Library/Application Support/Steam")),
+            vec![PathBuf::from("/Applications"), home.join("Applications"), PathBuf::from("/Applications/GOG Games")],
+            Some(home.join("Library/Application Support/Epic/EpicGamesLauncher/Data/Manifests")),
+        )
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let (steam_root, gog, epic): (Option<PathBuf>, Vec<PathBuf>, Option<PathBuf>) = (None, vec![], None);
     let steam = steam_root.as_deref().map(steam_libraries).unwrap_or_default();
     Roots {
         steam_root: steam_root.clone(),
