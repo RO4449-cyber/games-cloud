@@ -6,7 +6,7 @@ import type { Game, SgdbGame } from "../lib/types";
 import { Modal } from "./Modal";
 import { Button, Input } from "./ui";
 
-/** Search SteamGridDB and apply a match's cover, hero and logo to a game. */
+/** Search SteamGridDB (with a key) or Steam (without) and apply a match's cover, hero and logo to a game. */
 export function ArtworkPicker({ game, open, onClose }: { game: Game; open: boolean; onClose: () => void }) {
   const { replaceGame, toast } = useApp();
   const [term, setTerm] = useState(game.name);
@@ -28,7 +28,7 @@ export function ArtworkPicker({ game, open, onClose }: { game: Game; open: boole
   const apply = async (hit: SgdbGame) => {
     setBusy(hit.id);
     try {
-      replaceGame(await api.sgdbApply(game.id, hit.id));
+      replaceGame(await api.sgdbApply(game.id, hit));
       toast(`Artwork updated from “${hit.name}”`, "good");
       onClose();
     } catch (e) { setErr(String(e)); } finally { setBusy(null); }
@@ -44,7 +44,7 @@ export function ArtworkPicker({ game, open, onClose }: { game: Game; open: boole
       </form>
       {err && <p className="mb-3 text-xs text-rose-300">{err}</p>}
       <div className="max-h-72 space-y-1 overflow-y-auto">
-        {results?.length === 0 && <p className="py-6 text-center text-xs text-muted">No matches on SteamGridDB.</p>}
+        {results?.length === 0 && <p className="py-6 text-center text-xs text-muted">No matches. Try a shorter title.</p>}
         {results?.map((r) => (
           <button key={r.id} onClick={() => apply(r)} disabled={busy !== null}
             className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm hover:bg-white/[0.06] disabled:opacity-50">
@@ -55,7 +55,7 @@ export function ArtworkPicker({ game, open, onClose }: { game: Game; open: boole
           </button>
         ))}
       </div>
-      <p className="mt-4 text-[11px] text-slate-500">Artwork from SteamGridDB. The first matching cover, hero and logo are used.</p>
+      <p className="mt-4 text-[11px] text-slate-500">{results?.[0]?.source === "steam" ? "Artwork from Steam’s store. For more choice, add a free SteamGridDB key in Settings → UI & Controller." : "Artwork from SteamGridDB. The first matching cover, hero and logo are used."}</p>
     </Modal>
   );
 }

@@ -18,7 +18,7 @@
 
 ## What it does
 
-- **Finds your games.** Steam, GOG and Epic installs appear by themselves. Add anything else by hand, including Windows games in CrossOver, Whisky or Wine.
+- **Finds your games.** Steam, GOG and Epic installs appear by themselves. Add anything else by hand, including Windows games in CrossOver, Whisky or Wine. Covers and your Steam hours come along, with no keys to set up.
 - **Backs up saves automatically.** It works out where a game keeps its saves, then takes a snapshot each time you quit.
 - **Syncs through your own Google Drive.** Backups go to a hidden app folder that only Games Cloud can see. You can add encryption with a key only you hold, or skip the account and stay offline.
 - **Never overwrites without a way back.** Every file is checked with SHA-256, and a safety backup is taken before any restore.
@@ -66,6 +66,7 @@ New here? The app offers a short tutorial with demo games, and never touches you
 
 - There is no Games Cloud server and no tracking. Your library, notes and stats stay on your device; backups go only where you choose.
 - Google access is limited to the app's own files. It can't see the rest of your Drive.
+- To find covers, the app sends game titles (or a store's game number) to Steam and GOG, and to SteamGridDB if you add a key. Steam hours are read from files on your computer.
 - Sign-in tokens, AI keys and the encryption key are kept in the macOS Keychain or Windows Credential Manager.
 - Crash reports go to a cloud AI only when you click Analyze, and only after paths, names and keys are removed.
 
@@ -85,4 +86,4 @@ npm test
 (cd src-tauri && cargo test)
 ```
 
-Built with [Tauri](https://tauri.app), Rust, React and SQLite. Save locations come from the [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest), and artwork from Steam and [SteamGridDB](https://www.steamgriddb.com).
+Built with [Tauri](https://tauri.app), Rust, React and SQLite. Save locations come from the [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest), and artwork from Steam, GOG and [SteamGridDB](https://www.steamgriddb.com).

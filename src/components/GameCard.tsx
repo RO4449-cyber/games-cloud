@@ -15,6 +15,7 @@ export function playLine(g: Pick<Game, "lastPlayedAt" | "playtimeSeconds">): str
 }
 
 export function GameCard({ game, index }: { game: Game; index: number }) {
+  const setGlance = useApp((s) => s.setGlance);
   const { toggleFavorite, openGame, launch, stop, backupGame } = useApp();
   const running = useApp((s) => !!s.running[game.id]);
   const backingUp = useApp((s) => !!s.backingUp[game.id]);
@@ -37,6 +38,8 @@ export function GameCard({ game, index }: { game: Game; index: number }) {
       data-tour={`card-${game.id}`}
       data-gamepad-focusable
       onClick={() => openGame(game.id)}
+      onMouseEnter={() => setGlance(game.id)}
+      onFocus={() => setGlance(game.id)}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && openGame(game.id)}
       className={clsx(
         "group relative cursor-pointer overflow-hidden rounded-xl pane ring-1 transition-[box-shadow] duration-200 focus:outline-none focus-visible:ring-accent-500",

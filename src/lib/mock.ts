@@ -40,9 +40,9 @@ export function createMockBackend(kv: KV, emit: (event: keyof Events, detail: un
       storage: { kind: "local", location: null, syncIntervalMinutes: 15 },
       ai: { provider: "none", model: null, ollamaUrl: "http://localhost:11434", redactSecrets: true },
       backup: { encryptionEnabled: false, keepLast: 20, verifySha256: true },
-      ui: { runInBackground: true, launchAtLogin: false, gamepadNavigation: true, reduceMotion: false, theme: "midnight", accent: "auto", glass: true, checkUpdates: true },
+      ui: { runInBackground: true, launchAtLogin: false, gamepadNavigation: true, reduceMotion: false, theme: "midnight", accent: "auto", glass: true, liveBackground: true, checkUpdates: true },
       wine: { extraPrefixPaths: [], defaultBottleId: null },
-      library: { autoScanOnStartup: true, autoFindSaves: true, sort: "recent" },
+      library: { autoScanOnStartup: true, autoFindSaves: true, steamPlaytime: true, sort: "recent" },
     };
   }
 
@@ -79,7 +79,7 @@ export function createMockBackend(kv: KV, emit: (event: keyof Events, detail: un
   function mockGame(g: NewGame): Game {
     return {
       id: crypto.randomUUID(), name: g.name.trim(), source: g.source, execPath: g.execPath ?? null, workingDir: null, launchArgs: "",
-      env: {}, bottleId: g.bottleId ?? null, graphicsBackend: null, steamAppId: g.steamAppId ?? null, sgdbId: null,
+      env: {}, bottleId: g.bottleId ?? null, graphicsBackend: null, steamAppId: g.steamAppId ?? null, steamSeconds: 0, sgdbId: null,
       coverUrl: g.coverUrl ?? null, heroUrl: null, logoUrl: null, playtimeSeconds: 0, lastPlayedAt: null, lastBackupAt: null,
       syncStatus: "offline", favorite: false, createdAt: new Date().toISOString(), storeId: null, installDir: null, origin: "manual",
     };
@@ -258,8 +258,9 @@ export function createMockBackend(kv: KV, emit: (event: keyof Events, detail: un
         ] as T;
       case "sgdb_search":
       case "sgdb_apply":
-        if (!read<Record<string, boolean>>(LS.secrets, {}).steamgriddb_api_key) throw opts.demo ? "Artwork search is off in the tutorial" : "Add a SteamGridDB API key in Settings → UI & Controller";
-        throw opts.demo ? "Artwork search is off in the tutorial" : "SteamGridDB isn't reachable from the browser preview";
+        throw opts.demo ? "Artwork search is off in the tutorial" : "Artwork search isn't available in the browser preview";
+      case "refresh_steam_playtime":
+        return 0 as T;
       case "sgdb_auto":
         return null as T;
 

@@ -38,7 +38,7 @@ export const api = {
   setBottleBackend: (id: string, backend: string | null) => call<Bottle>("set_bottle_backend", { id, backend }),
   discoverBottleApps: (bottleId: string) => call<DiscoveredApp[]>("discover_bottle_apps", { bottleId }),
   sgdbSearch: (term: string) => call<SgdbGame[]>("sgdb_search", { term }),
-  sgdbApply: (gameId: string, sgdbId: number) => call<Game>("sgdb_apply", { gameId, sgdbId }),
+  sgdbApply: (gameId: string, hit: Pick<SgdbGame, "id" | "source">) => call<Game>("sgdb_apply", { gameId, sgdbId: hit.id, source: hit.source }),
   sgdbAuto: (gameId: string) => call<Game | null>("sgdb_auto", { gameId }),
   // Phase 3
   listGamePaths: (gameId: string) => call<GamePath[]>("list_game_paths", { gameId }),
@@ -63,6 +63,8 @@ export const api = {
   vaultExport: () => call<string>("vault_export"),
   vaultImport: (text: string, replace: boolean) => call<VaultStatus>("vault_import", { text, replace }),
   // Phase 3.5
+  /** Re-read the hours Steam recorded; returns how many games changed. */
+  refreshSteamPlaytime: () => call<number>("refresh_steam_playtime"),
   scanLibraries: () => call<ScanReport>("scan_libraries"),
   scanIgnoredCount: () => call<number>("scan_ignored_count"),
   clearScanIgnores: () => call<void>("clear_scan_ignores"),

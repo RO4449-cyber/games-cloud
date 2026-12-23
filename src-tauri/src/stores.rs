@@ -261,12 +261,6 @@ pub fn steam_cached_art(cache: &Path, app_id: &str) -> LocalArt {
     }
 }
 
-/// Steam's public CDN artwork, used when there's no local cache and no SteamGridDB key.
-pub fn steam_cdn_art(app_id: &str) -> (String, String, String) {
-    let base = format!("https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{app_id}");
-    (format!("{base}/library_600x900.jpg"), format!("{base}/library_hero.jpg"), format!("{base}/logo.png"))
-}
-
 // ------------------------------------------------------------------ GOG
 
 #[derive(Deserialize)]
@@ -521,7 +515,7 @@ pub struct ScanReport {
     pub epic: usize,
 }
 
-fn norm(name: &str) -> String {
+pub fn norm(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 

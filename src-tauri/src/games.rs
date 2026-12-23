@@ -36,6 +36,8 @@ pub struct Game {
     pub store_id: Option<String>,
     pub install_dir: Option<String>,
     pub origin: String,
+    /// Playtime Steam reports, already included in `playtime_seconds`. 0 when there is none.
+    pub steam_seconds: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -77,9 +79,13 @@ pub struct PlaySession {
     pub log_path: Option<String>,
 }
 
+/// Playtime is our own count, or Steam's plus whatever was played here since Steam last reported,
+/// whichever is higher. Last played is the later of the two.
 const COLS: &str = "id, name, source, exec_path, working_dir, launch_args, env_json, bottle_id, graphics_backend, \
-                    steam_app_id, sgdb_id, cover_url, hero_url, logo_url, playtime_seconds, last_played_at, \
-                    last_backup_at, sync_status, favorite, created_at, store_id, install_dir, origin";
+                    steam_app_id, sgdb_id, cover_url, hero_url, logo_url, \
+                    MAX(playtime_seconds, steam_seconds + playtime_seconds - steam_own_base), \
+                    NULLIF(MAX(COALESCE(last_played_at, ''), COALESCE(steam_last_played, '')), ''), \
+                    last_backup_at, sync_status, favorite, created_at, store_id, install_dir, origin, steam_seconds";
 
 fn from_row(r: &Row) -> rusqlite::Result<Game> {
     let env_json: String = r.get(6)?;
@@ -107,6 +113,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Game> {
         store_id: r.get(20)?,
         install_dir: r.get(21)?,
         origin: r.get(22)?,
+        steam_seconds: r.get(23)?,
     })
 }
 
@@ -136,7 +143,7 @@ fn validate(name: &str, source: &str, backend: Option<&str>) -> AppResult<()> {
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Game>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {COLS} FROM games ORDER BY favorite DESC, COALESCE(last_played_at, created_at) DESC"
+        "SELECT {COLS} FROM games ORDER BY favorite DESC, COALESCE(NULLIF(MAX(COALESCE(last_played_at, ''), COALESCE(steam_last_played, '')), ''), created_at) DESC"
     ))?;
     let rows = stmt.query_map([], from_row)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)

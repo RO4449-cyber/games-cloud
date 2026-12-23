@@ -20,9 +20,9 @@ export interface Settings {
   storage: { kind: StorageKind; location: string | null; syncIntervalMinutes: number };
   ai: { provider: AiProvider; model: string | null; ollamaUrl: string; redactSecrets: boolean };
   backup: { encryptionEnabled: boolean; keepLast: number; verifySha256: boolean };
-  ui: { runInBackground: boolean; launchAtLogin: boolean; gamepadNavigation: boolean; reduceMotion: boolean; theme: ThemeId; accent: Accent; checkUpdates: boolean; glass: boolean };
+  ui: { runInBackground: boolean; launchAtLogin: boolean; gamepadNavigation: boolean; reduceMotion: boolean; theme: ThemeId; accent: Accent; checkUpdates: boolean; glass: boolean; liveBackground: boolean };
   wine: { extraPrefixPaths: string[]; defaultBottleId: string | null };
-  library: { autoScanOnStartup: boolean; autoFindSaves: boolean; sort: LibrarySort };
+  library: { autoScanOnStartup: boolean; autoFindSaves: boolean; steamPlaytime: boolean; sort: LibrarySort };
 }
 
 export type GraphicsBackend = "d3dmetal" | "dxvk" | "dxmt" | "wined3d";
@@ -43,6 +43,8 @@ export interface Game {
   heroUrl: string | null;
   logoUrl: string | null;
   playtimeSeconds: number;
+  /** Playtime Steam reports, already part of playtimeSeconds. */
+  steamSeconds: number;
   lastPlayedAt: string | null;
   lastBackupAt: string | null;
   syncStatus: SyncStatus;
@@ -110,7 +112,7 @@ export interface Bottle {
 }
 
 export interface DiscoveredApp { name: string; exePath: string; windowsPath: string; sizeBytes: number }
-export interface SgdbGame { id: number; name: string; releaseYear: number | null; verified: boolean }
+export interface SgdbGame { id: number; name: string; releaseYear: number | null; verified: boolean; source: "sgdb" | "steam" }
 
 export interface AppInfo {
   version: string;

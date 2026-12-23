@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Bot, Check, Cloud, CloudOff, Compass, CloudUpload, Copy, LogOut, Cpu, Eye, EyeOff, FileCheck, Palette, ScanSearch, FolderSearch, Gamepad2, HardDrive, KeyRound, Laptop, Link2, Loader2, Lock, MonitorSmartphone,
   Layers, Power, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Wine,
-Download,
+Download, Clock, Images,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BACKENDS, PathInput } from "../components/LaunchSettings";
@@ -618,7 +618,7 @@ function IgnoredGamesRow() {
 }
 
 function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => void }) {
-  const { settings: s, saveSettings, startTutorial, sandbox } = useApp();
+  const { settings: s, saveSettings, startTutorial, sandbox, refreshSteamPlaytime } = useApp();
   if (!s) return null;
   return (
     <>
@@ -640,6 +640,9 @@ function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
         <Row icon={<Layers size={17} />} title="Glass effects" desc="Translucent panels with light reflections. Turn off for solid panels, which are easier to read and lighter on older Macs.">
           <Toggle label="Glass effects" checked={s.ui.glass !== false} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, glass: v } }))} />
         </Row>
+        <Row icon={<Images size={17} />} title="Live background" desc={s.ui.glass !== false ? "The app takes on the colors of the game you're looking at." : "The app takes on the colors of the game you're looking at. Needs glass effects."}>
+          <Toggle label="Live background" checked={s.ui.liveBackground !== false} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, liveBackground: v } }))} />
+        </Row>
         <Row icon={<Compass size={17} />} title="Tutorial" desc="A guided tour with three demo games. Your library, saves and settings aren't touched.">
           <Button size="sm" onClick={startTutorial}>{sandbox ? "Restart tour" : "Start tutorial"}</Button>
         </Row>
@@ -652,7 +655,10 @@ function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
           <Toggle checked={s.library.autoScanOnStartup} onChange={(v) => saveSettings((x) => ({ ...x, library: { ...x.library, autoScanOnStartup: v } }))} />
         </Row>
         <IgnoredGamesRow />
-        <Row icon={<Sparkles size={17} />} title="SteamGridDB API key" desc="Fetches cover art, heroes and logos automatically. Without it, Steam games use Steam's own artwork.">
+        <Row icon={<Clock size={17} />} title="Steam playtime" desc="Shows the hours Steam recorded on this computer, for the account that signed in last. Read from Steam's own files; no key or sign-in.">
+          <Toggle label="Steam playtime" checked={s.library.steamPlaytime !== false} onChange={async (v) => { await saveSettings((x) => ({ ...x, library: { ...x.library, steamPlaytime: v } })); await refreshSteamPlaytime(); }} />
+        </Row>
+        <Row icon={<Sparkles size={17} />} title="SteamGridDB API key" desc="Optional. Covers are found without it, by looking up titles on Steam and GOG. A free key adds more artwork to choose from.">
           <SecretField name="steamgriddb_api_key" status={secrets} onSaved={onSecret} placeholder="Paste API key" />
         </Row>
       </Section>

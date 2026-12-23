@@ -203,6 +203,19 @@ html.theme-switching *, html.theme-switching *::before, html.theme-switching *::
     radial-gradient(70% 55% at 80% 112%, color-mix(in oklab, var(--color-accent-600) 13%, transparent), transparent 70%);
   [data-glass="off"] & { display: none; }
 }
+/* The game in view as soft light. Drawn small and scaled up, so the blur stays cheap. Kept dark
+   enough that text on top stays readable even over white artwork. */
+@utility live-background {
+  [data-glass="off"] & { display: none; }
+}
+@utility live-art {
+  position: absolute; left: -5%; top: -5%; width: 22%; height: 22%;
+  transform: scale(5); transform-origin: top left;
+  filter: blur(14px) saturate(210%) brightness(0.48);
+  opacity: 0.52;
+}
+/* The faintest text needs a little more over a tinted background. */
+.live-background:has(.live-art) ~ * { --color-faint: var(--color-muted); }
 @utility glare {
   background: linear-gradient(115deg, transparent 42%, rgb(255 255 255 / 0.2) 50%, transparent 58%) no-repeat 130% 0 / 260% 100%;
   opacity: 0;

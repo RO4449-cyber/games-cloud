@@ -505,7 +505,7 @@ mod tests {
             launch_args: String::new(), env: BTreeMap::new(), bottle_id: None, graphics_backend: None, steam_app_id: None,
             sgdb_id: None, cover_url: None, hero_url: None, logo_url: None, playtime_seconds: 0, last_played_at: None,
             last_backup_at: None, sync_status: "offline".into(), favorite: false, created_at: String::new(),
-            store_id: None, install_dir: None, origin: "manual".into(),
+            store_id: None, install_dir: None, origin: "manual".into(), steam_seconds: 0,
         }
     }
 

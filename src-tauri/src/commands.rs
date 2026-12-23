@@ -225,30 +225,62 @@ pub async fn discover_bottle_apps(state: State<'_, AppState>, bottle_id: String)
 
 // ------------------------------------------------------------------ SteamGridDB
 
+/// Search by title: SteamGridDB with a key, Steam's store without one.
 #[tauri::command]
 pub async fn sgdb_search(term: String) -> AppResult<Vec<SgdbGame>> {
-    metadata::Client::from_keychain()?.search(&term).await
+    if crate::secrets::has("steamgriddb_api_key") {
+        return metadata::Client::from_keychain()?.search(&term).await;
+    }
+    metadata::steam_search(&term).await
 }
 
+/// Use one search hit's artwork. `source` says whose id it is.
 #[tauri::command]
-pub async fn sgdb_apply(state: State<'_, AppState>, game_id: String, sgdb_id: i64) -> AppResult<Game> {
-    let art = metadata::Client::from_keychain()?.artwork(sgdb_id).await?;
+pub async fn sgdb_apply(state: State<'_, AppState>, game_id: String, sgdb_id: i64, source: String) -> AppResult<Game> {
+    let (id, art) = if source == "steam" {
+        (None, metadata::steam_art(sgdb_id).await?)
+    } else {
+        (Some(sgdb_id), metadata::Client::from_keychain()?.artwork(sgdb_id).await?)
+    };
+    if art.cover.is_none() && art.hero.is_none() {
+        return Err(AppError::Msg("That game has no artwork to use. Try another result.".into()));
+    }
     let conn = lock(&state)?;
-    games::set_artwork(&conn, &game_id, Some(sgdb_id), art.cover, art.hero, art.logo)
+    games::set_artwork(&conn, &game_id, id, art.cover, art.hero, art.logo)
 }
 
-/// Best-effort automatic match: Steam App ID first, else the top name search hit.
-/// Returns None when there's no key or no match, so callers can fire and forget.
+/// Best-effort automatic match. Returns None when nothing fits, so callers can fire and forget.
 #[tauri::command]
 pub async fn sgdb_auto(state: State<'_, AppState>, game_id: String) -> AppResult<Option<Game>> {
-    let Ok(client) = metadata::Client::from_keychain() else { return Ok(None) };
     let game = {
         let conn = lock(&state)?;
         games::get(&conn, &game_id)?
     };
-    let Some((sgdb_id, art)) = sgdb_lookup(&client, &game).await? else { return Ok(None) };
+    let found = find_art(&game).await?;
     let conn = lock(&state)?;
-    Ok(Some(games::set_artwork(&conn, &game_id, Some(sgdb_id), art.cover, art.hero, art.logo)?))
+    save_art(&conn, &game, found)
+}
+
+/// SteamGridDB first when there's a key, then the stores' own artwork.
+async fn find_art(game: &Game) -> AppResult<Option<(Option<i64>, metadata::Artwork)>> {
+    if crate::secrets::has("steamgriddb_api_key") {
+        if let Ok(client) = metadata::Client::from_keychain() {
+            if let Ok(Some((id, art))) = sgdb_lookup(&client, game).await {
+                if art.cover.is_some() {
+                    return Ok(Some((Some(id), art)));
+                }
+            }
+        }
+    }
+    Ok(metadata::free_art(game).await?.map(|a| (None, a)))
+}
+
+/// Store a lookup's result, keeping any artwork it didn't find a replacement for.
+fn save_art(conn: &rusqlite::Connection, game: &Game, found: Option<(Option<i64>, metadata::Artwork)>) -> AppResult<Option<Game>> {
+    conn.execute("UPDATE games SET art_checked_at = ?2 WHERE id = ?1", rusqlite::params![game.id, chrono::Utc::now().to_rfc3339()])?;
+    let Some((sgdb_id, art)) = found else { return Ok(None) };
+    let g = game.clone();
+    games::set_artwork(conn, &g.id, sgdb_id.or(g.sgdb_id), art.cover.or(g.cover_url), art.hero.or(g.hero_url), art.logo.or(g.logo_url)).map(Some)
 }
 
 async fn sgdb_lookup(client: &metadata::Client, game: &Game) -> AppResult<Option<(i64, metadata::Artwork)>> {
@@ -268,57 +300,44 @@ async fn sgdb_lookup(client: &metadata::Client, game: &Game) -> AppResult<Option
 
 static SCANNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Scan Steam / GOG / Epic, merge new games, and give them artwork. Without a
-/// SteamGridDB key, Steam games use Steam's local library cache (or its CDN).
-/// With a key, artwork is fetched in the background and `library://artwork`
-/// is emitted per game.
+/// Scan Steam / GOG / Epic and merge new games. New Steam games get the artwork Steam already
+/// saved on this computer. Everything still without a cover is looked up in the background, and
+/// `library://artwork` is emitted per game.
 pub async fn run_library_scan(app: AppHandle) -> AppResult<stores::ScanReport> {
     use std::sync::atomic::Ordering;
     if SCANNING.swap(true, Ordering::SeqCst) {
         return Err(AppError::Msg("A library scan is already running".into()));
     }
     let result = blocking(app.clone(), |state| {
-        let roots = stores::default_roots();
-        let found = stores::scan_all(&roots);
+        let found = stores::scan_all(&stores::default_roots());
         let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
         let mut rep = stores::import(&conn, &found)?;
-        let has_key = crate::secrets::has("steamgriddb_api_key");
-        for g in rep.added.iter_mut() {
-            if g.source != "steam" || has_key {
-                continue;
-            }
-            let id = g.store_id.clone().unwrap_or_default();
-            let local = found.iter().find(|f| f.source == "steam" && f.store_id == id).map(|f| f.art.clone()).unwrap_or_default();
-            let (c, h, l) = stores::stash_art(&state.data_dir, &g.id, &local);
-            let (cdn_c, cdn_h, cdn_l) = stores::steam_cdn_art(&id);
-            *g = games::set_artwork(&conn, &g.id, None, c.or(Some(cdn_c)), h.or(Some(cdn_h)), l.or(Some(cdn_l)))?;
+        for g in rep.added.iter_mut().filter(|g| g.source == "steam") {
+            let Some(art) = found.iter().find(|f| f.source == "steam" && Some(&f.store_id) == g.store_id.as_ref()).map(|f| &f.art) else { continue };
+            let (c, h, l) = stores::stash_art(&state.data_dir, &g.id, art);
+            *g = games::set_artwork(&conn, &g.id, None, c, h, l)?;
         }
-        Ok((rep, has_key, found))
+        // With a key, new games prefer SteamGridDB even when Steam had something. A game that was
+        // looked up before without a match isn't asked about again on every start.
+        let has_key = crate::secrets::has("steamgriddb_api_key");
+        let missing: Vec<String> = conn
+            .prepare("SELECT id FROM games WHERE cover_url IS NULL AND art_checked_at IS NULL")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let look_up = games::list(&conn)?.into_iter().filter(|g| missing.contains(&g.id) || (has_key && rep.added.iter().any(|a| a.id == g.id))).collect::<Vec<_>>();
+        Ok((rep, look_up))
     })
     .await;
     SCANNING.store(false, Ordering::SeqCst);
-    let (rep, has_key, found) = result?;
+    let (rep, look_up) = result?;
 
-    if has_key && !rep.added.is_empty() {
-        let added = rep.added.clone();
+    if !look_up.is_empty() {
         tauri::async_runtime::spawn(async move {
-            let Ok(client) = metadata::Client::from_keychain() else { return };
             let state = app.state::<AppState>();
-            for g in added {
-                let art = match sgdb_lookup(&client, &g).await {
-                    Ok(Some((sid, a))) => Some((Some(sid), a.cover, a.hero, a.logo)),
-                    _ if g.source == "steam" => {
-                        // No SteamGridDB match: fall back to Steam's own artwork.
-                        let id = g.store_id.clone().unwrap_or_default();
-                        let local = found.iter().find(|f| f.store_id == id).map(|f| f.art.clone()).unwrap_or_default();
-                        let (c, h, l) = stores::stash_art(&state.data_dir, &g.id, &local);
-                        let (cc, ch, cl) = stores::steam_cdn_art(&id);
-                        Some((None, c.or(Some(cc)), h.or(Some(ch)), l.or(Some(cl))))
-                    }
-                    _ => None,
-                };
-                let Some((sid, c, h, l)) = art else { continue };
-                let updated = state.db.lock().ok().and_then(|conn| games::set_artwork(&conn, &g.id, sid, c, h, l).ok());
+            for g in look_up {
+                // Offline or refused: leave it for the next scan.
+                let Ok(found) = find_art(&g).await else { continue };
+                let updated = state.db.lock().ok().and_then(|conn| save_art(&conn, &g, found).ok().flatten());
                 if let Some(u) = updated {
                     let _ = app.emit("library://artwork", u);
                 }
@@ -326,6 +345,28 @@ pub async fn run_library_scan(app: AppHandle) -> AppResult<stores::ScanReport> {
         });
     }
     Ok(rep)
+}
+
+/// Bring in the hours Steam recorded on this computer, or drop them when that's turned off.
+/// Returns how many games changed.
+#[tauri::command]
+pub async fn refresh_steam_playtime(app: AppHandle) -> AppResult<usize> {
+    blocking(app, |state| {
+        let on = crate::settings::load(&*lock_ref(state)?)?.library.steam_playtime;
+        let played = if on {
+            // Steam gone or never here: keep what was read before.
+            let Some(p) = stores::default_roots().steam_root.as_deref().and_then(crate::steam_play::read) else { return Ok(0) };
+            p
+        } else {
+            Default::default()
+        };
+        crate::steam_play::apply(&*lock_ref(state)?, &played)
+    })
+    .await
+}
+
+fn lock_ref(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+    state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))
 }
 
 #[tauri::command]

@@ -282,7 +282,7 @@ function PrefsStep({ draft, patch, keys, setKeys }: StepProps & { keys: Partial<
         <PrefRow icon={<Lock size={16} />} title="Client-side encryption" desc="AES-256-GCM before upload. Off by default.">
           <Toggle checked={draft.backup.encryptionEnabled} onChange={(v) => patch((s) => ({ ...s, backup: { ...s.backup, encryptionEnabled: v } }))} />
         </PrefRow>
-        <PrefRow icon={<Sparkles size={16} />} title="SteamGridDB API key" desc="Auto-fetch cover art.">
+        <PrefRow icon={<Sparkles size={16} />} title="SteamGridDB API key" desc="More cover art to choose from.">
           <Input type="password" autoComplete="off" className="w-52" placeholder="Optional" value={keys.steamgriddb_api_key ?? ""} onChange={(e) => setKeys({ ...keys, steamgriddb_api_key: e.target.value })} />
         </PrefRow>
         <PrefRow icon={<Gamepad2 size={16} />} title="AI Crash Doctor" desc="Analyze crash logs. Secrets are redacted first.">

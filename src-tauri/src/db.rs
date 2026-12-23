@@ -252,6 +252,11 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_save_branches_game ON save_branches(game_id);
     "#,
+    // v8: what Steam recorded, kept apart from our own playtime; and which games had an artwork lookup without a match.
+    "ALTER TABLE games ADD COLUMN steam_seconds INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE games ADD COLUMN steam_own_base INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE games ADD COLUMN steam_last_played TEXT;
+     ALTER TABLE games ADD COLUMN art_checked_at TEXT;",
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

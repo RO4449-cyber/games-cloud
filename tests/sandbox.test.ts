@@ -49,8 +49,8 @@ beforeEach(async () => {
       onboardingComplete: true, deviceId: "real-device", deviceName: "Real Mac", accountMode: "google", googleEmail: "real@example.com",
       storage: { kind: "drive_folder", location: "Saves", syncIntervalMinutes: 60 }, ai: { provider: "ollama", model: "m", ollamaUrl: "http://localhost:1", redactSecrets: false },
       backup: { encryptionEnabled: true, keepLast: 50, verifySha256: true },
-      ui: { runInBackground: true, launchAtLogin: true, gamepadNavigation: false, reduceMotion: false, theme: "nordic", accent: "rose", glass: true, checkUpdates: true },
-      wine: { extraPrefixPaths: ["/x"], defaultBottleId: null }, library: { autoScanOnStartup: false, autoFindSaves: false, sort: "name" },
+      ui: { runInBackground: true, launchAtLogin: true, gamepadNavigation: false, reduceMotion: false, theme: "nordic", accent: "rose", glass: true, liveBackground: true, checkUpdates: true },
+      wine: { extraPrefixPaths: ["/x"], defaultBottleId: null }, library: { autoScanOnStartup: false, autoFindSaves: false, steamPlaytime: true, sort: "name" },
     },
     games: [realGame],
   };
@@ -60,6 +60,7 @@ beforeEach(async () => {
     update_settings: ({ settings }: { settings: Settings }) => { db.settings = settings; return structuredClone(settings); },
     list_games: () => structuredClone(db.games),
     running_games: () => [],
+    refresh_steam_playtime: () => 0,
     organized: () => ({ collections: [{ id: "c", name: "Real list", gameIds: ["real-1"] }], tags: { "real-1": ["mine"] } }),
   };
   h.events.clear();

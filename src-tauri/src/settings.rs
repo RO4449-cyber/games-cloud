@@ -75,6 +75,9 @@ pub struct UiSettings {
     /// Translucent, reflective surfaces. Off = solid panels.
     #[serde(default = "yes")]
     pub glass: bool,
+    /// Tint the window with the artwork of the game in view. Needs `glass`.
+    #[serde(default = "yes")]
+    pub live_background: bool,
     /// Ask GitHub for a newer version when the app starts.
     #[serde(default = "yes")]
     pub check_updates: bool,
@@ -102,13 +105,15 @@ pub struct LibrarySettings {
     pub auto_scan_on_startup: bool,
     /// Look up and add save locations for games that have none (downloads the Ludusavi database).
     pub auto_find_saves: bool,
+    /// Show the hours Steam recorded on this computer.
+    pub steam_playtime: bool,
     /// Library order: "recent", "name" or "playtime". The UI treats anything else as "recent".
     pub sort: String,
 }
 
 impl Default for LibrarySettings {
     fn default() -> Self {
-        Self { auto_scan_on_startup: true, auto_find_saves: true, sort: "recent".into() }
+        Self { auto_scan_on_startup: true, auto_find_saves: true, steam_playtime: true, sort: "recent".into() }
     }
 }
 
@@ -165,6 +170,7 @@ impl Default for Settings {
                 reduce_motion: false,
                 theme: default_theme(),
                 glass: true,
+                live_background: true,
                 check_updates: true,
                 accent: default_accent(),
             },

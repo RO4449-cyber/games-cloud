@@ -79,7 +79,7 @@ export function GameDetail() {
       <div className="space-y-6 px-8 pb-10 pt-2">
         {(game.syncStatus === "conflict" || game.syncStatus === "error") && <AttentionBanner gameId={game.id} conflict={game.syncStatus === "conflict"} />}
         <div className="grid grid-cols-3 gap-4">
-          <Stat label="Playtime" value={formatPlaytime(game.playtimeSeconds)} />
+          <Stat label="Playtime" value={formatPlaytime(game.playtimeSeconds)} sub={game.steamSeconds > 0 ? "Includes your Steam hours" : undefined} />
           <Stat label="Last played" value={timeAgo(game.lastPlayedAt)} />
           <Stat label="Last backup" value={timeAgo(game.lastBackupAt)} sub={game.lastBackupAt ? undefined : "Add save locations in Saves & Timeline"} />
         </div>
@@ -161,7 +161,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
     <div className="rounded-2xl pane px-5 py-4 ring-1 ring-line">
       <div className="text-xs text-muted">{label}</div>
       <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
-      {sub && <div className="mt-0.5 text-[11px] text-slate-600">{sub}</div>}
+      {sub && <div className="mt-0.5 text-[11px] text-faint">{sub}</div>}
     </div>
   );
 }

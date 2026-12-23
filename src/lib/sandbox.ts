@@ -67,7 +67,7 @@ function snap(n: number, gameId: string, age: number, x: Partial<Snapshot>): Sna
 function game(id: string, name: string, x: Partial<Game>): Game {
   return {
     id, name, source: "local", execPath: `/Demo/${name}`, workingDir: null, launchArgs: "", env: {}, bottleId: null, graphicsBackend: null, steamAppId: null,
-    sgdbId: null, coverUrl: null, heroUrl: null, logoUrl: null, playtimeSeconds: 0, lastPlayedAt: null, lastBackupAt: null, syncStatus: "synced", favorite: false,
+    sgdbId: null, coverUrl: null, heroUrl: null, logoUrl: null, playtimeSeconds: 0, steamSeconds: 0, lastPlayedAt: null, lastBackupAt: null, syncStatus: "synced", favorite: false,
     createdAt: ago(60 * DAY), storeId: null, installDir: null, origin: "scan", ...x,
   };
 }
@@ -79,7 +79,7 @@ export function demoSettings(real: Settings): Settings {
     storage: { kind: "local", location: null, syncIntervalMinutes: 15 },
     ai: { provider: "anthropic", model: null, ollamaUrl: "http://localhost:11434", redactSecrets: true },
     backup: { encryptionEnabled: false, keepLast: 20, verifySha256: true },
-    ui: { ...real.ui }, wine: { extraPrefixPaths: [], defaultBottleId: null }, library: { autoScanOnStartup: true, autoFindSaves: true, sort: "recent" },
+    ui: { ...real.ui }, wine: { extraPrefixPaths: [], defaultBottleId: null }, library: { autoScanOnStartup: true, autoFindSaves: true, steamPlaytime: true, sort: "recent" },
   };
 }
 

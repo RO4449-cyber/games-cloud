@@ -23,6 +23,7 @@ mod metadata;
 mod oauth;
 mod pairs;
 mod scanner;
+mod steam_play;
 mod secrets;
 mod savepaths;
 mod settings;
@@ -204,6 +205,7 @@ pub fn run() {
             library_cmds::delete_branch,
             library_cmds::copy_snapshot_to_folder,
             commands::scan_libraries,
+            commands::refresh_steam_playtime,
             commands::scan_ignored_count,
             commands::clear_scan_ignores,
         ])

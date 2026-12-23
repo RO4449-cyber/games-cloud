@@ -1,6 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { Loader2 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
+import { Backdrop } from "./components/Backdrop";
 import { BigPicture } from "./components/BigPicture";
 import { AttentionModal } from "./components/CloudDialogs";
 import { ConfirmHost } from "./components/Confirm";
@@ -67,6 +68,7 @@ export default function App() {
           component carries demo data into the real app or the other way round. */}
       <Fragment key={world}>
         <div aria-hidden className="ambient pointer-events-none fixed inset-0" />
+        {settings.onboardingComplete && settings.ui.liveBackground !== false && glass && <Backdrop />}
         <div className="relative flex h-full flex-col">
           {sandbox && <TutorialBanner />}
           <div className="min-h-0 flex-1" inert={bigPicture}>

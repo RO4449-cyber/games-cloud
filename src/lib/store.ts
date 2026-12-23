@@ -25,6 +25,11 @@ interface AppStore {
   /** Bumped whenever a background backup finishes, so open timelines can refresh. */
   backupTick: number;
   refreshGames: () => Promise<void>;
+  /** Pick up the hours Steam recorded since the last look. */
+  refreshSteamPlaytime: () => Promise<void>;
+  /** Library card last pointed at; the live background follows it. */
+  glance: string | null;
+  setGlance: (id: string) => void;
   scanning: boolean;
   /** Scan Steam / GOG / Epic and merge new games. Quiet mode only toasts when something was added. */
   scanLibraries: (quiet?: boolean) => Promise<void>;
@@ -129,12 +134,19 @@ export const useApp = create<AppStore>((set, get) => ({
   toasts: [],
   backupTick: 0,
   refreshGames: async () => set({ games: await api.listGames() }),
+  refreshSteamPlaytime: async () => {
+    // A nice-to-have: without Steam, or if its file can't be read, our own playtime stands.
+    try { if (await api.refreshSteamPlaytime()) await get().refreshGames(); } catch (e) { console.warn("Steam playtime:", e); }
+  },
+  glance: null,
+  setGlance: (glance) => set({ glance }),
   scanning: false,
   scanLibraries: async (quiet = false) => {
     if (get().scanning) return;
     set({ scanning: true });
     try {
       reportScan(await api.scanLibraries(), quiet);
+      await api.refreshSteamPlaytime().catch(() => 0);
       set({ games: await api.listGames() });
     } catch (e) {
       get().toast(String(e), "error");
@@ -162,6 +174,7 @@ export const useApp = create<AppStore>((set, get) => ({
         // Pull fresh playtime / last played.
         const games = await api.listGames();
         set({ games });
+        void get().refreshSteamPlaytime();
         if (e.crashed) set({ crash: e });
         // Tracked sessions get a fuller summary (session://summary) once the backup is done.
       }),
@@ -169,8 +182,9 @@ export const useApp = create<AppStore>((set, get) => ({
       on("library://scanned", async (rep) => {
         set({ games: await api.listGames() });
         reportScan(rep, true);
+        void get().refreshSteamPlaytime();
       }),
-      // SteamGridDB art arriving for freshly scanned games.
+      // Artwork arriving for freshly scanned games.
       on("library://artwork", (g) => set({ games: get().games.map((x) => (x.id === g.id ? g : x)) })),
       on("sync://done", async () => {
         // Settings too: the first sync may have filled in the account's address.
@@ -197,6 +211,7 @@ export const useApp = create<AppStore>((set, get) => ({
         setTimeout(() => get().dropToast(id), 7000);
       }),
     ];
+    if (get().settings?.onboardingComplete) void get().refreshSteamPlaytime();
   },
   setView: (view) => set({ view, settingsTab: view === get().view ? get().settingsTab : null }),
   openGame: (id) => set({ gameId: id, gameTab: "overview", prevView: get().view === "game" ? get().prevView : get().view, view: "game" }),
@@ -216,7 +231,7 @@ export const useApp = create<AppStore>((set, get) => ({
   addGame: async (g) => {
     const game = await api.addGame(g);
     set({ games: [game, ...get().games] });
-    // Fire-and-forget artwork lookup (no-op without a SteamGridDB key).
+    // Fire-and-forget artwork lookup (a no-op when nothing matches).
     api.sgdbAuto(game.id).then((art) => art && get().replaceGame(art)).catch(() => {});
     return game;
   },
@@ -389,7 +404,7 @@ export const useApp = create<AppStore>((set, get) => ({
       sandbox: true, world: cur.world + 1, tourSpot: 0, tutorialOffer: false,
       settings: demoSettings(suspended.settings!), games: JSON.parse(demo.getItem(LS.games)!) as Game[], running: {},
       organized: JSON.parse(demo.getItem(LS.organized)!) as Organized, collectionId: null,
-      view: "library", prevView: "library", gameId: null, gameTab: "overview", settingsTab: null, search: "", crash: null, toasts: [],
+      view: "library", prevView: "library", gameId: null, gameTab: "overview", settingsTab: null, search: "", glance: null, crash: null, toasts: [],
       backingUp: {}, backingUpAll: false, scanning: false, syncing: false, palette: false, bigPicture: false, findingSaves: false, signIn: null, doctorSessionId: null, attentionGameId: null,
     });
   },
