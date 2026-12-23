@@ -1,3 +1,5 @@
+import { confirmAction } from "./Confirm";
+import { fmtDateTime, fmtFull } from "../lib/format";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -13,7 +15,7 @@ import { Modal } from "./Modal";
 import { Button, Card, Input, Pill, Segmented, Toggle } from "./ui";
 
 export function SavesPanel({ game }: { game: Game }) {
-  const { toast, refreshGames, backupTick, setView } = useApp();
+  const { toast, refreshGames, backupTick, openSettings } = useApp();
   const [paths, setPaths] = useState<GamePath[]>([]);
   const [snaps, setSnaps] = useState<Snapshot[]>([]);
   const [tag, setTag] = useState("");
@@ -67,6 +69,7 @@ export function SavesPanel({ game }: { game: Game }) {
   return (
     <div className="space-y-6">
       {/* ---------------- locations */}
+      <div data-tour="save-paths">
       <Card>
         <div className="flex items-center gap-3 px-5 py-4">
           <div className="flex-1">
@@ -93,6 +96,7 @@ export function SavesPanel({ game }: { game: Game }) {
           </div>
         ))}
       </Card>
+      </div>
 
       {/* ---------------- backup bar */}
       <div className="flex items-center gap-3">
@@ -127,13 +131,13 @@ export function SavesPanel({ game }: { game: Game }) {
       </AnimatePresence>
 
       {/* ---------------- timeline */}
-      <div>
+      <div data-tour="timeline">
         <div className="mb-3 flex items-center gap-2 px-1">
           <History size={15} className="text-muted" />
           <h3 className="text-sm font-medium">Save Timeline</h3>
           <span className="text-xs text-slate-500">{snaps.length} snapshot{snaps.length === 1 ? "" : "s"}</span>
           <div className="flex-1" />
-          <button className="text-xs text-muted hover:text-slate-200" onClick={() => setView("settings")}>Retention &amp; encryption</button>
+          <button className="text-xs text-muted hover:text-slate-200" onClick={() => openSettings("backups")}>Retention &amp; encryption</button>
         </div>
         {snaps.length === 0 ? (
           <Card><div className="px-5 py-8 text-center text-sm text-muted">No snapshots yet. Saves are backed up automatically when the game closes, or hit Back up now.</div></Card>
@@ -170,7 +174,7 @@ function TimelineItem({ snap, latest, onRestore, onChanged }: { snap: Snapshot; 
   };
   const remove = async () => {
     setMenu(false);
-    if (!confirm(`Delete this snapshot from ${date.toLocaleString()}? This can't be undone.`)) return;
+    if (!(await confirmAction({ title: "Delete this snapshot?", body: `“${title}” from ${fmtDateTime(date)} will be gone for good. Your current save files aren't touched.`, action: "Delete", danger: true }))) return;
     try { await api.deleteSnapshot(snap.id); onChanged(); } catch (e) { toast(String(e), "error"); }
   };
   const saveTag = async () => {
@@ -181,7 +185,7 @@ function TimelineItem({ snap, latest, onRestore, onChanged }: { snap: Snapshot; 
     <motion.div layout initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} className="relative">
       <span className={clsx("absolute -left-[22px] top-5 size-2.5 rounded-full ring-4 ring-base",
         snap.kind === "safety" ? "bg-amber-300" : latest ? "bg-gradient-to-br from-accent-300 to-accent2-400" : "bg-slate-500")} />
-      <div className="group flex items-center gap-4 rounded-2xl bg-surface px-5 py-3.5 ring-1 ring-line transition hover:ring-white/15">
+      <div className="group flex items-center gap-4 rounded-2xl pane px-5 py-3.5 ring-1 ring-line transition hover:ring-white/15">
         <div className="min-w-0 flex-1">
           {editing ? (
             <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); saveTag(); }}>
@@ -200,7 +204,7 @@ function TimelineItem({ snap, latest, onRestore, onChanged }: { snap: Snapshot; 
             </div>
           )}
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted">
-            <span title={date.toLocaleString()}>{date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</span>
+            <span title={fmtFull(date)}>{fmtDateTime(date)}</span>
             <span>{snap.deviceName}</span>
             <span>{snap.fileCount} files · {formatBytes(snap.sizeBytes)} → {formatBytes(snap.archiveBytes)}</span>
             {snap.playtimeSeconds > 0 && <span>{formatPlaytime(snap.playtimeSeconds)} played</span>}
@@ -261,7 +265,7 @@ function RestoreModal({ snap, hasConfigs, onClose, onDone }: { snap: Snapshot | 
       {snap && (
         <div className="space-y-4 text-sm">
           <p className="leading-relaxed text-slate-300">
-            Your current saves will be replaced with the snapshot from <span className="font-medium text-fg">{new Date(snap.createdAt).toLocaleString()}</span> ({snap.deviceName}).
+            Your current saves will be replaced with the snapshot from <span className="font-medium text-fg">{fmtDateTime(snap.createdAt)}</span> ({snap.deviceName}).
           </p>
           <div className="flex gap-3 rounded-xl bg-emerald-400/[0.06] p-3 text-xs text-emerald-100/80 ring-1 ring-emerald-400/20">
             <ShieldCheck size={16} className="shrink-0 text-emerald-300" />

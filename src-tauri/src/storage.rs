@@ -230,7 +230,7 @@ pub const DEFAULT_DRIVE_FOLDER: &str = "Games Cloud";
 /// The Drive provider for these settings (signed-in Google account required).
 pub fn drive(s: &Settings) -> AppResult<Arc<DriveProvider>> {
     let client = crate::oauth::OAuthClient::load()?;
-    if crate::secrets::get("google_refresh_token")?.is_none() {
+    if !crate::secrets::has("google_refresh_token") {
         return Err(AppError::Msg("Sign in to Google in Settings → Account & Cloud to use Google Drive".into()));
     }
     let auth = Arc::new(crate::oauth::GoogleAuth::new(client, Box::new(crate::oauth::KeyringStore)));

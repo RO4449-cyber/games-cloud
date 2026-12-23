@@ -61,7 +61,7 @@ export function DoctorDrawer({ session, onClose }: { session: CrashSession | nul
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 380, damping: 38 }}
-            className="fixed inset-y-0 right-0 z-40 flex w-[min(620px,100vw)] flex-col border-l border-line bg-surface/[0.98] shadow-2xl backdrop-blur-xl"
+            className="fixed bottom-0 right-0 top-[var(--banner-h,0px)] z-40 flex w-[min(620px,100vw)] flex-col glass !border-y-0 !border-r-0"
           >
             <DrawerBody key={session.id} session={session} onClose={onClose} />
           </motion.aside>
@@ -178,7 +178,7 @@ function DrawerBody({ session, onClose }: { session: CrashSession; onClose: () =
             </Section>
 
             {!analysis && (
-              <div className="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-line">
+              <div data-tour="diagnose" className="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-line">
                 {view.destination === "none" ? (
                   <ActionRow icon={<Sparkles size={16} />} text="Choose an AI provider to get a diagnosis and suggested fixes." action={<Button size="sm" variant="primary" onClick={() => openSettings("ai")}>Set up AI</Button>} />
                 ) : !view.keyPresent ? (
@@ -223,6 +223,7 @@ function DrawerBody({ session, onClose }: { session: CrashSession; onClose: () =
                   )}
                 </Section>
 
+                <div data-tour="diagnose">
                 <Section title="Suggested fixes" right={<span className="text-[11px] text-muted">Nothing changes until you approve it</span>}>
                   <div className="space-y-2">
                     {analysis.diagnosis.fixes.length === 0 && <p className="text-sm text-muted">No automatic fixes were suggested.</p>}
@@ -231,6 +232,7 @@ function DrawerBody({ session, onClose }: { session: CrashSession; onClose: () =
                     ))}
                   </div>
                 </Section>
+                </div>
                 <button onClick={analyze} disabled={analyzing} className="flex items-center gap-1.5 text-xs text-muted hover:text-slate-200">
                   {analyzing ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />}Analyze again
                 </button>
@@ -264,7 +266,7 @@ function PrivacyBadge({ view, show, onToggle }: { view: ContextView; show: boole
   const local = view.destination === "local";
   const tone = p.redacted ? "good" : "warn";
   return (
-    <div className={clsx("flex items-center gap-3 rounded-2xl p-3 ring-1", tone === "good" ? "bg-emerald-400/[0.06] ring-emerald-400/20" : "bg-amber-400/[0.06] ring-amber-400/20")}>
+    <div data-tour="redaction" className={clsx("flex items-center gap-3 rounded-2xl p-3 ring-1", tone === "good" ? "bg-emerald-400/[0.06] ring-emerald-400/20" : "bg-amber-400/[0.06] ring-amber-400/20")}>
       <div className={clsx("grid size-9 shrink-0 place-items-center rounded-xl", tone === "good" ? "bg-emerald-400/10 text-emerald-300" : "bg-amber-400/10 text-amber-300")}>
         {p.redacted ? <ShieldCheck size={17} /> : <ShieldAlert size={17} />}
       </div>

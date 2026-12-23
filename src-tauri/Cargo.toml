@@ -32,7 +32,7 @@ serde_yaml = "0.9.34"
 sha2 = "0.10.9"
 sysinfo = "0.36.1"
 tar = "0.4.47"
-tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset", "macos-private-api"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -55,6 +55,9 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

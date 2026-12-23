@@ -229,16 +229,21 @@ pub fn start_session(conn: &Connection, game_id: &str, tracked: bool, log_path: 
     Ok(id)
 }
 
-/// Close a session and add its duration to the game's playtime.
-pub fn end_session(conn: &Connection, session_id: &str, game_id: &str, duration_secs: i64, exit_code: Option<i32>, crashed: bool) -> AppResult<()> {
-    let now = now();
+/// Close a session and add its duration to the game's playtime. `None` means the game
+/// was never seen running, so its length is unknown.
+pub fn end_session(conn: &Connection, session_id: &str, game_id: &str, duration_secs: Option<i64>, exit_code: Option<i32>, crashed: bool) -> AppResult<()> {
+    let ended = chrono::Utc::now();
+    let now = ended.to_rfc3339();
+    // A store can take a while to start the game. Count from when it was really running, so
+    // the session's times agree with the playtime.
+    let started = duration_secs.map(|d| (ended - chrono::Duration::seconds(d.max(0))).to_rfc3339());
     conn.execute(
-        "UPDATE play_sessions SET ended_at = ?2, exit_code = ?3, crashed = ?4 WHERE id = ?1",
-        params![session_id, now, exit_code, crashed as i64],
+        "UPDATE play_sessions SET ended_at = ?2, exit_code = ?3, crashed = ?4, started_at = COALESCE(?5, started_at), tracked = ?6 WHERE id = ?1",
+        params![session_id, now, exit_code, crashed as i64, started, started.is_some() as i64],
     )?;
     conn.execute(
         "UPDATE games SET playtime_seconds = playtime_seconds + ?2, last_played_at = ?3 WHERE id = ?1",
-        params![game_id, duration_secs.max(0), now],
+        params![game_id, duration_secs.unwrap_or(0).max(0), now],
     )?;
     Ok(())
 }
@@ -318,11 +323,17 @@ mod tests {
         assert!(update(&conn, &g.id, bad).is_err());
 
         let s = start_session(&conn, &g.id, true, None).unwrap();
-        end_session(&conn, &s, &g.id, 125, Some(0), false).unwrap();
+        end_session(&conn, &s, &g.id, Some(125), Some(0), false).unwrap();
+        let spans = crate::stats::history(&conn).unwrap();
+        let t = |x: &str| chrono::DateTime::parse_from_rfc3339(x).unwrap();
+        assert_eq!((t(&spans[0].ended_at) - t(&spans[0].started_at)).num_seconds(), 125, "session times match the playtime");
+        let unseen = start_session(&conn, &g.id, true, None).unwrap();
+        end_session(&conn, &unseen, &g.id, None, None, false).unwrap();
+        assert_eq!(crate::stats::history(&conn).unwrap().len(), 1, "a game that never appeared isn't counted");
         let s2 = start_session(&conn, &g.id, true, None).unwrap();
         assert_eq!(close_orphan_sessions(&conn).unwrap(), 1);
         let all = sessions(&conn, &g.id, 10).unwrap();
-        assert_eq!(all.len(), 2);
+        assert_eq!(all.len(), 3);
         assert!(all.iter().any(|x| x.id == s2 && x.ended_at.is_some()));
         assert_eq!(get(&conn, &g.id).unwrap().playtime_seconds, 125);
     }

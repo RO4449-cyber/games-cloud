@@ -1,16 +1,19 @@
 @import "tailwindcss";
 
 /*
- * Theme: matte midnight navy + obsidian, one crisp accent.
- * `accent2` is kept as an alias of `accent` so any leftover gradient renders single-tone.
- * <html data-accent="…"> swaps the accent hue live.
+ * Dark themes with one crisp accent each, on reflective glass surfaces.
+ *   <html data-theme="…">   surfaces, text and the theme's own accent
+ *   <html data-accent="…">  optional accent override on top of any theme
+ * The values below are Midnight Navy, so the app is styled before settings load.
+ * `accent2` is an alias of `accent`, so any leftover gradient renders single-tone.
  */
 @theme {
   --color-base: #05070b;
   --color-surface: #0b101b;
   --color-surface-2: #111827;
+  --color-surface-3: #162032;
   --color-line: rgb(148 163 184 / 0.12);
-  --color-line-strong: rgb(148 163 184 / 0.2);
+  --color-line-strong: rgb(148 163 184 / 0.22);
   --color-muted: #94a3b8;
   --color-faint: #64748b;
   --color-fg: #f8fafc;
@@ -22,6 +25,8 @@
   --color-accent-400: #60a5fa;
   --color-accent-500: #3b82f6;
   --color-accent-600: #2563eb;
+  /* Text and icons on a solid accent fill. */
+  --color-on-accent: #ffffff;
   --color-accent2-100: var(--color-accent-100);
   --color-accent2-200: var(--color-accent-200);
   --color-accent2-300: var(--color-accent-300);
@@ -34,27 +39,93 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+/* Neutrals (`slate-*`) are re-tinted per theme too, so text never looks blue on a green or red surface.
+   Any element can carry data-theme: the Settings swatches preview a theme from these same values. */
+[data-theme="midnight"] {
+  --color-base: #05070b; --color-surface: #0b101b; --color-surface-2: #111827; --color-surface-3: #162032;
+  --color-fg: #f8fafc; --color-muted: #94a3b8; --color-faint: #64748b;
+  --color-line: rgb(148 163 184 / 0.12); --color-line-strong: rgb(148 163 184 / 0.22);
+  --color-accent-100: #dbeafe; --color-accent-200: #bfdbfe; --color-accent-300: #93c5fd;
+  --color-accent-400: #60a5fa; --color-accent-500: #3b82f6; --color-accent-600: #2563eb;
+  --color-on-accent: #ffffff;
+}
+[data-theme="obsidian"] {
+  --color-base: #09090b; --color-surface: #111113; --color-surface-2: #1a1a1d; --color-surface-3: #232327;
+  --color-fg: #fafafa; --color-muted: #a1a1aa; --color-faint: #7c7c86;
+  --color-line: rgb(161 161 170 / 0.12); --color-line-strong: rgb(161 161 170 / 0.22);
+  --color-accent-100: #e3ebf4; --color-accent-200: #c9d7e6; --color-accent-300: #a6bcd3;
+  --color-accent-400: #7f9dbd; --color-accent-500: #4f749c; --color-accent-600: #426389;
+  --color-on-accent: #ffffff;
+  --color-slate-200: #e4e4e7; --color-slate-300: #d4d4d8; --color-slate-400: #a1a1aa; --color-slate-500: #7c7c86; --color-slate-600: #52525b;
+}
+[data-theme="slate"] {
+  --color-base: #0f172a; --color-surface: #162036; --color-surface-2: #1e293b; --color-surface-3: #28364c;
+  --color-fg: #f8fafc; --color-muted: #a3b1c6; --color-faint: #8292aa;
+  --color-line: rgb(148 163 184 / 0.12); --color-line-strong: rgb(148 163 184 / 0.22);
+  --color-accent-100: #e0f2fe; --color-accent-200: #bae6fd; --color-accent-300: #7dd3fc;
+  --color-accent-400: #5cc9fa; --color-accent-500: #38bdf8; --color-accent-600: #0ea5e9;
+  --color-on-accent: #06182a;
+  --color-slate-200: #e2e8f0; --color-slate-300: #cbd5e1; --color-slate-400: #a3b1c6; --color-slate-500: #8292aa; --color-slate-600: #64748b;
+}
+[data-theme="nordic"] {
+  --color-base: #0a100d; --color-surface: #101914; --color-surface-2: #17231c; --color-surface-3: #1f2f26;
+  --color-fg: #f5faf7; --color-muted: #9db0a5; --color-faint: #75897d;
+  --color-line: rgb(157 176 165 / 0.12); --color-line-strong: rgb(157 176 165 / 0.22);
+  --color-accent-100: #d1fae5; --color-accent-200: #a7f3d0; --color-accent-300: #6ee7b7;
+  --color-accent-400: #34d399; --color-accent-500: #10b981; --color-accent-600: #059669;
+  --color-on-accent: #03150e;
+  --color-slate-200: #e0e9e4; --color-slate-300: #cbd7d0; --color-slate-400: #9db0a5; --color-slate-500: #75897d; --color-slate-600: #4d5f54;
+}
+[data-theme="crimson"] {
+  --color-base: #0d090a; --color-surface: #171012; --color-surface-2: #21171a; --color-surface-3: #2c1f23;
+  --color-fg: #fcf8f8; --color-muted: #b5a3a7; --color-faint: #8d797e;
+  --color-line: rgb(181 163 167 / 0.12); --color-line-strong: rgb(181 163 167 / 0.22);
+  --color-accent-100: #ffe4e6; --color-accent-200: #fecdd3; --color-accent-300: #fda4af;
+  --color-accent-400: #fb7185; --color-accent-500: #f43f5e; --color-accent-600: #e11d48;
+  --color-on-accent: #ffffff;
+  --color-slate-200: #ece4e5; --color-slate-300: #d9cdcf; --color-slate-400: #b5a3a7; --color-slate-500: #8d797e; --color-slate-600: #5f5054;
+}
+
+/* Accent overrides. After the themes on purpose: same specificity, so these win. */
+[data-accent="cobalt"] {
+  --color-accent-100: #dbeafe; --color-accent-200: #bfdbfe; --color-accent-300: #93c5fd;
+  --color-accent-400: #60a5fa; --color-accent-500: #3b82f6; --color-accent-600: #2563eb;
+  --color-on-accent: #ffffff;
+}
 [data-accent="indigo"] {
   --color-accent-100: #e0e7ff; --color-accent-200: #c7d2fe; --color-accent-300: #a5b4fc;
   --color-accent-400: #818cf8; --color-accent-500: #6366f1; --color-accent-600: #4f46e5;
+  --color-on-accent: #ffffff;
 }
 [data-accent="emerald"] {
   --color-accent-100: #d1fae5; --color-accent-200: #a7f3d0; --color-accent-300: #6ee7b7;
   --color-accent-400: #34d399; --color-accent-500: #10b981; --color-accent-600: #059669;
+  --color-on-accent: #03150e;
 }
 [data-accent="amber"] {
   --color-accent-100: #fef3c7; --color-accent-200: #fde68a; --color-accent-300: #fcd34d;
   --color-accent-400: #fbbf24; --color-accent-500: #f59e0b; --color-accent-600: #d97706;
+  --color-on-accent: #1c1003;
 }
 [data-accent="rose"] {
   --color-accent-100: #ffe4e6; --color-accent-200: #fecdd3; --color-accent-300: #fda4af;
   --color-accent-400: #fb7185; --color-accent-500: #f43f5e; --color-accent-600: #e11d48;
+  --color-on-accent: #ffffff;
+}
+
+/* One cross-fade while the theme or accent changes (see applyTheme). */
+html.theme-switching *, html.theme-switching *::before, html.theme-switching *::after {
+  transition: background-color 0.32s ease, color 0.32s ease, border-color 0.32s ease, box-shadow 0.32s ease, fill 0.32s ease, stroke 0.32s ease !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.theme-switching * { transition: none !important; }
 }
 
 @layer base {
   html, body, #root { height: 100%; }
   body {
-    @apply bg-base text-fg antialiased select-none;
+    @apply text-fg antialiased select-none;
+    background-color: color-mix(in oklab, var(--color-base) var(--base-a), transparent);
     font-feature-settings: "cv11", "ss01";
     overflow: hidden;
   }
@@ -64,35 +135,95 @@
   /* Controller focus: programmatic focus isn't always :focus-visible, so show a stronger ring. */
   body.gamepad-active :focus { outline: 2px solid var(--color-accent-500); outline-offset: 3px; border-radius: 10px; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-thumb { background: rgb(148 163 184 / 0.14); border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
-  ::-webkit-scrollbar-thumb:hover { background-color: rgb(148 163 184 / 0.24); }
+  ::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--color-line-strong); }
 }
 
-/* Floating panels (modals, menus, toasts): matte surface, hairline border, soft depth. No neon. */
+/*
+ * Glass. Three ingredients, all driven by the variables below so one switch turns them off:
+ *   --pane-a   how opaque a panel is      --sheen  strength of the diagonal reflection
+ *   --edge     brightness of the lit top edge
+ * In the native app the window itself is translucent (see windowEffects in tauri.conf.json),
+ * so --base-a also lets the desktop shine through.
+ */
+:root { --pane-a: 52%; --float-a: 74%; --base-a: 100%; --sheen: 0.09; --edge: 0.2; }
+:root[data-native] { --base-a: 82%; }
+:root[data-glass="off"] { --pane-a: 100%; --float-a: 100%; --base-a: 100%; --sheen: 0; --edge: 0.05; }
+@media (prefers-reduced-transparency: reduce) {
+  :root, :root[data-native] { --pane-a: 100%; --float-a: 100%; --base-a: 100%; --sheen: 0; --edge: 0.05; }
+}
+
+/* Reflection and lit edges only; combine with any bg-* color. Uses Tailwind's inset-shadow slot, so ring-* still composes. */
+@utility glaze {
+  --tw-inset-shadow: inset 0 1px 0 rgb(255 255 255 / var(--edge)), inset 0 -1px 0 rgb(255 255 255 / calc(var(--edge) * 0.2));
+  background-image: linear-gradient(160deg, rgb(255 255 255 / var(--sheen)) 0%, rgb(255 255 255 / calc(var(--sheen) * 0.25)) 38%, transparent 38.5%, transparent 72%, rgb(255 255 255 / calc(var(--sheen) * 0.35)) 100%);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+/* Solid accent fills: a curved highlight across the top half. */
+@utility gloss {
+  --tw-inset-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--edge) * 1.7)), inset 0 -1px 0 rgb(0 0 0 / 0.14);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / calc(var(--sheen) * 2)) 0%, rgb(255 255 255 / calc(var(--sheen) * 0.4)) 48%, transparent 52%);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+/* In-page cards. No backdrop blur: there can be hundreds, and what's behind them is already soft. */
+@utility pane {
+  @apply glaze;
+  background-color: color-mix(in oklab, var(--color-surface-2) var(--pane-a), transparent);
+  background-image: linear-gradient(165deg, rgb(255 255 255 / var(--sheen)) 0%, rgb(255 255 255 / calc(var(--sheen) * 0.3)) 22%, transparent 48%, transparent 78%, rgb(255 255 255 / calc(var(--sheen) * 0.3)) 100%);
+}
+@utility pane-side {
+  @apply glaze;
+  background-color: color-mix(in oklab, var(--color-surface) var(--pane-a), transparent);
+  background-image: linear-gradient(165deg, rgb(255 255 255 / var(--sheen)) 0%, rgb(255 255 255 / calc(var(--sheen) * 0.3)) 22%, transparent 48%, transparent 78%, rgb(255 255 255 / calc(var(--sheen) * 0.3)) 100%);
+  --tw-inset-shadow: inset -1px 0 0 rgb(255 255 255 / calc(var(--edge) * 0.2));
+}
+/* Floating panels: dialogs, menus, toasts, the drawer. */
 @utility glass {
-  background: rgb(11 16 27 / 0.97);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--color-line);
-  box-shadow: 0 24px 48px -16px rgb(0 0 0 / 0.6);
+  @apply glaze;
+  background-color: color-mix(in oklab, var(--color-surface-2) var(--float-a), transparent);
+  background-image: linear-gradient(165deg, rgb(255 255 255 / var(--sheen)) 0%, rgb(255 255 255 / calc(var(--sheen) * 0.3)) 22%, transparent 48%, transparent 78%, rgb(255 255 255 / calc(var(--sheen) * 0.3)) 100%);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid var(--color-line-strong);
+  --tw-shadow: 0 28px 64px -16px rgb(0 0 0 / 0.65);
 }
-
-/* Frosted bar for overlays on artwork. */
+/* Clear glass over artwork. */
 @utility frost {
-  background: rgb(5 7 11 / 0.62);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  border: 1px solid rgb(148 163 184 / 0.16);
+  @apply glaze;
+  background-color: color-mix(in oklab, var(--color-base) 52%, transparent);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  border: 1px solid rgb(255 255 255 / 0.16);
+}
+/* Soft light in the room, so translucent panels have something to catch. */
+@utility ambient {
+  background:
+    radial-gradient(60% 50% at 12% -8%, color-mix(in oklab, var(--color-accent-500) 20%, transparent), transparent 70%),
+    radial-gradient(50% 45% at 96% 4%, color-mix(in oklab, var(--color-accent-300) 9%, transparent), transparent 70%),
+    radial-gradient(70% 55% at 80% 112%, color-mix(in oklab, var(--color-accent-600) 13%, transparent), transparent 70%);
+  [data-glass="off"] & { display: none; }
+}
+@utility glare {
+  background: linear-gradient(115deg, transparent 42%, rgb(255 255 255 / 0.2) 50%, transparent 58%) no-repeat 130% 0 / 260% 100%;
+  opacity: 0;
+  .group:hover & { opacity: 1; background-position: -30% 0; transition: background-position 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
+  [data-glass="off"] & { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .glare { display: none; } }
+@utility glare-still {
+  background: linear-gradient(115deg, transparent 58%, rgb(255 255 255 / 0.09) 58.2%, rgb(255 255 255 / 0.03) 72%, transparent 72.2%);
+  [data-glass="off"] & { display: none; }
+}
+@utility reflection {
+  opacity: 0.42;
+  filter: blur(5px) saturate(140%);
+  mask-image: linear-gradient(180deg, black, transparent 95%);
+  [data-glass="off"] & { display: none; }
 }
 
 /* Kept for older call sites: now plain text, no gradient. */
 @utility text-gradient {
   color: var(--color-fg);
-}
-
-/* Retired: the accent light pooling. Kept as a no-op so old call sites compile. */
-@utility ambient {
-  background: none;
 }
 
 /* Hover/focus emphasis: a crisp accent hairline instead of a glow. */
@@ -101,8 +232,8 @@
 }
 
 @keyframes sync-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgb(59 130 246 / 0.45); }
-  50% { box-shadow: 0 0 0 5px rgb(59 130 246 / 0); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-accent-500) 45%, transparent); }
+  50% { box-shadow: 0 0 0 5px transparent; }
 }
 @utility animate-sync-pulse {
   animation: sync-pulse 1.6s ease-in-out infinite;

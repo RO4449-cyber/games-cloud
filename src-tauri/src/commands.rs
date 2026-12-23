@@ -48,9 +48,15 @@ pub fn get_settings(state: State<AppState>) -> AppResult<Settings> {
 
 /// Persist settings and apply OS-level side effects (autostart, tray behaviour).
 #[tauri::command]
-pub fn update_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> AppResult<Settings> {
+pub fn update_settings(app: AppHandle, state: State<AppState>, mut settings: Settings) -> AppResult<Settings> {
     {
         let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
+        // The account and device identity belong to the backend: a stale copy from the UI
+        // (the setup wizard's draft, say) must not wipe the signed-in address.
+        let current = settings::load(&conn)?;
+        settings.google_email = current.google_email;
+        settings.device_id = current.device_id;
+        settings.google_folder_access = current.google_folder_access;
         settings::save(&conn, &settings)?;
     }
     state.run_in_background.store(settings.ui.run_in_background, Ordering::Relaxed);
@@ -78,15 +84,18 @@ pub fn list_games(state: State<AppState>) -> AppResult<Vec<Game>> {
 }
 
 #[tauri::command]
-pub fn add_game(state: State<AppState>, game: NewGame) -> AppResult<Game> {
-    let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
-    games::add(&conn, game)
+pub fn add_game(app: AppHandle, state: State<AppState>, game: NewGame) -> AppResult<Game> {
+    let game = games::add(&*lock(&state)?, game)?;
+    autosaves::spawn(&app, Some(game.id.clone()));
+    Ok(game)
 }
 
 #[tauri::command]
-pub fn update_game(state: State<AppState>, id: String, update: GameUpdate) -> AppResult<Game> {
-    let conn = lock(&state)?;
-    games::update(&conn, &id, update)
+pub fn update_game(app: AppHandle, state: State<AppState>, id: String, update: GameUpdate) -> AppResult<Game> {
+    let game = games::update(&*lock(&state)?, &id, update)?;
+    // A corrected name, executable or bottle may be what the search needed.
+    autosaves::spawn(&app, Some(id));
+    Ok(game)
 }
 
 #[tauri::command]
@@ -130,7 +139,7 @@ pub async fn scan_environment(state: State<'_, AppState>) -> AppResult<EnvScan> 
 }
 
 /// Store a secret in the OS keychain. An empty value deletes it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_secret(name: String, value: String) -> AppResult<()> {
     if !secrets::UI_SETTABLE.contains(&name.as_str()) {
         return Err(AppError::Msg(format!("'{name}' can't be set from here")));
@@ -139,7 +148,7 @@ pub fn set_secret(name: String, value: String) -> AppResult<()> {
 }
 
 /// Which secrets are present — never their values.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secret_status() -> HashMap<&'static str, bool> {
     secrets::ALLOWED.iter().map(|n| (*n, secrets::has(n))).collect()
 }
@@ -320,7 +329,9 @@ pub async fn run_library_scan(app: AppHandle) -> AppResult<stores::ScanReport> {
 
 #[tauri::command]
 pub async fn scan_libraries(app: AppHandle) -> AppResult<stores::ScanReport> {
-    run_library_scan(app).await
+    let rep = run_library_scan(app.clone()).await?;
+    autosaves::spawn(&app, None);
+    Ok(rep)
 }
 
 #[tauri::command]
@@ -336,6 +347,7 @@ pub fn clear_scan_ignores(state: State<AppState>) -> AppResult<()> {
 // ------------------------------------------------------------------ saves & backups (Phase 3)
 
 use crate::stores;
+use crate::autosaves::{self, AutoReport};
 use crate::backup::{self, ActivityItem, BackupOutcome, BackupRequest, RestoreReport, Snapshot, VerifyReport};
 use crate::ludusavi::{self, Detection, ManifestStatus};
 use crate::savepaths::{self, GamePath};
@@ -396,46 +408,36 @@ pub async fn ludusavi_update(state: State<'_, AppState>) -> AppResult<ManifestSt
     ludusavi::update(&state.data_dir).await
 }
 
-/// Install folder guess for Ludusavi's `<base>`.
-fn install_base(exec: &std::path::Path) -> Option<std::path::PathBuf> {
-    let s = exec.to_string_lossy().replace('\\', "/");
-    if let Some(i) = s.find("steamapps/common/") {
-        let rest = &s[i + "steamapps/common/".len()..];
-        let folder = rest.split('/').next()?;
-        return Some(std::path::PathBuf::from(format!("{}{}", &s[..i + "steamapps/common/".len()], folder)));
-    }
-    exec.parent().map(std::path::Path::to_path_buf)
-}
-
 #[tauri::command]
 pub async fn detect_save_paths(app: AppHandle, game_id: String) -> AppResult<Detection> {
+    {
+        // The user asked, so fetch the database if it isn't here yet instead of sending them to Settings.
+        let state = app.state::<AppState>();
+        if ludusavi::status(&state.data_dir).downloaded_at.is_none() {
+            ludusavi::update(&state.data_dir).await?;
+        }
+    }
     blocking(app, move |state| {
         let (game, bottle) = {
             let conn = state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))?;
             let g = games::get(&conn, &game_id)?;
-            let b = match (&g.source[..], &g.bottle_id) {
-                ("wine", Some(id)) => Some(wine::get(&conn, id)?),
-                _ => None,
-            };
+            let b = autosaves::bottle_of(&conn, &g)?;
             (g, b)
         };
-        let manifest = ludusavi::load(&state.data_dir)?;
-        let Some((name, entry)) = ludusavi::find(&manifest, &game.name, game.steam_app_id.as_deref()) else {
-            return Ok(Detection { manifest_name: None, suggestions: vec![], unresolved: vec![] });
-        };
-        let store = match game.source.as_str() { "steam" => Some("steam"), "gog" => Some("gog"), _ => None };
-        let ctx = match &bottle {
-            Some(b) => {
-                let prefix = std::path::Path::new(&b.path);
-                let base = game.exec_path.as_deref().map(|e| wine::to_host_path(prefix, e)).and_then(|p| install_base(&p));
-                ludusavi::Context::wine(prefix, store, base)
-            }
-            None => ludusavi::Context::native(store, game.exec_path.as_deref().and_then(|e| install_base(std::path::Path::new(e)))),
-        };
-        let (suggestions, unresolved) = ludusavi::resolve(entry, &ctx);
-        Ok(Detection { manifest_name: Some(name.clone()), suggestions, unresolved })
+        Ok(autosaves::detect(&*ludusavi::load(&state.data_dir)?, &game, bottle.as_ref()))
     })
     .await
+}
+
+/// "Find saves now": the automatic search, on request (so it runs even when the setting is off).
+#[tauri::command]
+pub async fn find_saves(app: AppHandle) -> AppResult<AutoReport> {
+    autosaves::run(&app, None).await
+}
+
+#[tauri::command]
+pub fn play_history(state: State<AppState>) -> AppResult<Vec<crate::stats::PlaySpan>> {
+    crate::stats::history(&*lock(&state)?)
 }
 
 #[tauri::command]
@@ -522,25 +524,30 @@ pub struct VaultStatus {
     pub fingerprint: Option<String>,
 }
 
-#[tauri::command]
+// Off the main thread: macOS may show a password prompt, and the window must not freeze behind it.
+#[tauri::command(async)]
 pub fn vault_status() -> AppResult<VaultStatus> {
+    if !secrets::has("vault_key") {
+        return Ok(VaultStatus { has_key: false, fingerprint: None });
+    }
+    secrets::retry_refused();
     let k = crate::vault::load_key()?;
     Ok(VaultStatus { has_key: k.is_some(), fingerprint: k.as_ref().map(crate::vault::fingerprint) })
 }
 
 /// Generate a key and return its export text once, so the user can store it safely.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_generate(replace: bool) -> AppResult<String> {
     Ok(crate::vault::encode(&crate::vault::generate(replace)?))
 }
 
 /// Only called from an explicit "Show / copy key" action in Settings.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_export() -> AppResult<String> {
     Ok(crate::vault::encode(&crate::vault::require_key()?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_import(text: String, replace: bool) -> AppResult<VaultStatus> {
     let k = crate::vault::import(&text, replace)?;
     Ok(VaultStatus { has_key: true, fingerprint: Some(crate::vault::fingerprint(&k)) })

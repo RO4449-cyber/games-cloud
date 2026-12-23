@@ -308,22 +308,31 @@ pub trait TokenStore: Send + Sync {
     fn clear(&self) -> AppResult<()>;
 }
 
-/// OS keychain storage.
+/// The refresh token lives in the OS keychain. The access token lasts an hour, so it is
+/// kept in memory only: one keychain item to unlock instead of two, and one less secret at rest.
 pub struct KeyringStore;
+
+static ACCESS: Mutex<Option<AccessToken>> = Mutex::new(None);
+
+/// The access token held in memory, if any. Never touches the keychain.
+pub fn cached_access() -> Option<AccessToken> {
+    ACCESS.lock().ok()?.clone()
+}
 
 impl TokenStore for KeyringStore {
     fn load(&self) -> AppResult<(Option<AccessToken>, Option<String>)> {
-        let access = secrets::get("google_access_token")?.and_then(|j| serde_json::from_str(&j).ok());
-        Ok((access, secrets::get("google_refresh_token")?))
+        Ok((cached_access(), secrets::get("google_refresh_token")?))
     }
     fn save(&self, access: &AccessToken, refresh: Option<&str>) -> AppResult<()> {
-        secrets::set("google_access_token", &serde_json::to_string(access)?)?;
+        *ACCESS.lock().map_err(|_| AppError::Msg("token cache poisoned".into()))? = Some(access.clone());
         if let Some(r) = refresh {
             secrets::set("google_refresh_token", r)?;
         }
         Ok(())
     }
     fn clear(&self) -> AppResult<()> {
+        *ACCESS.lock().map_err(|_| AppError::Msg("token cache poisoned".into()))? = None;
+        // Written by versions that kept it in the keychain.
         secrets::delete("google_access_token")?;
         secrets::delete("google_refresh_token")
     }

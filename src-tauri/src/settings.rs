@@ -69,13 +69,27 @@ pub struct UiSettings {
     pub launch_at_login: bool,
     pub gamepad_navigation: bool,
     pub reduce_motion: bool,
-    /// cobalt | indigo | emerald | amber | rose
+    /// One of `THEMES`. Empty only when the stored settings predate themes; `load` fills it in.
+    #[serde(default)]
+    pub theme: String,
+    /// Translucent, reflective surfaces. Off = solid panels.
+    #[serde(default = "yes")]
+    pub glass: bool,
+    /// One of `ACCENTS`. "auto" uses the theme's own accent; the others override it.
     #[serde(default = "default_accent")]
     pub accent: String,
 }
 
+fn yes() -> bool {
+    true
+}
+
+fn default_theme() -> String {
+    "midnight".into()
+}
+
 fn default_accent() -> String {
-    "cobalt".into()
+    "auto".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,11 +97,15 @@ fn default_accent() -> String {
 pub struct LibrarySettings {
     /// Look for newly installed Steam / GOG / Epic games each time the app starts.
     pub auto_scan_on_startup: bool,
+    /// Look up and add save locations for games that have none (downloads the Ludusavi database).
+    pub auto_find_saves: bool,
+    /// Library order: "recent", "name" or "playtime". The UI treats anything else as "recent".
+    pub sort: String,
 }
 
 impl Default for LibrarySettings {
     fn default() -> Self {
-        Self { auto_scan_on_startup: true }
+        Self { auto_scan_on_startup: true, auto_find_saves: true, sort: "recent".into() }
     }
 }
 
@@ -106,6 +124,8 @@ pub struct Settings {
     pub device_name: String,
     pub account_mode: AccountMode,
     pub google_email: Option<String>,
+    /// Google granted `drive.file`. `None` for sign-ins from before this was recorded.
+    pub google_folder_access: Option<bool>,
     pub storage: StorageSettings,
     pub ai: AiSettings,
     pub backup: BackupSettings,
@@ -122,6 +142,7 @@ impl Default for Settings {
             device_name: default_device_name(),
             account_mode: AccountMode::Offline,
             google_email: None,
+            google_folder_access: None,
             storage: StorageSettings {
                 kind: StorageKind::Local,
                 location: None,
@@ -139,6 +160,8 @@ impl Default for Settings {
                 launch_at_login: false,
                 gamepad_navigation: true,
                 reduce_motion: false,
+                theme: default_theme(),
+                glass: true,
                 accent: default_accent(),
             },
             wine: WineSettings { extra_prefix_paths: vec![], default_bottle_id: None },
@@ -161,6 +184,14 @@ pub fn load(conn: &Connection) -> AppResult<Settings> {
     match raw {
         Some(json) => {
             let mut s: Settings = serde_json::from_str(&json)?;
+            // Before themes, "cobalt" was simply the default accent. Follow the theme from now
+            // on: Midnight Navy's accent is cobalt, so nothing changes until a theme is picked.
+            if s.ui.theme.is_empty() && s.ui.accent == "cobalt" {
+                s.ui.accent = default_accent();
+            }
+            if !THEMES.contains(&s.ui.theme.as_str()) {
+                s.ui.theme = default_theme();
+            }
             // "cyan" was the old default and is gone with the cyan/purple theme.
             if !ACCENTS.contains(&s.ui.accent.as_str()) {
                 s.ui.accent = default_accent();
@@ -175,9 +206,13 @@ pub fn load(conn: &Connection) -> AppResult<Settings> {
     }
 }
 
-pub const ACCENTS: &[&str] = &["cobalt", "indigo", "emerald", "amber", "rose"];
+pub const THEMES: &[&str] = &["midnight", "obsidian", "slate", "nordic", "crimson"];
+pub const ACCENTS: &[&str] = &["auto", "cobalt", "indigo", "emerald", "amber", "rose"];
 
 pub fn save(conn: &Connection, s: &Settings) -> AppResult<()> {
+    if !THEMES.contains(&s.ui.theme.as_str()) {
+        return Err(crate::error::AppError::Msg(format!("Unknown theme '{}'", s.ui.theme)));
+    }
     if !ACCENTS.contains(&s.ui.accent.as_str()) {
         return Err(crate::error::AppError::Msg(format!("Unknown accent '{}'", s.ui.accent)));
     }
@@ -187,4 +222,64 @@ pub fn save(conn: &Connection, s: &Settings) -> AppResult<()> {
         params![KEY, serde_json::to_string(s)?],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)").unwrap();
+        conn
+    }
+
+    /// Store settings as an older version would have: no `theme` key.
+    fn store_without_theme(conn: &Connection, accent: &str) {
+        let mut v = serde_json::to_value(Settings::default()).unwrap();
+        let ui = v["ui"].as_object_mut().unwrap();
+        ui.remove("theme");
+        ui.remove("glass");
+        ui.insert("accent".into(), accent.into());
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, ?2)", params![KEY, v.to_string()]).unwrap();
+    }
+
+    #[test]
+    fn theme_persists_and_unknown_values_are_rejected() {
+        let conn = db();
+        let mut s = load(&conn).unwrap();
+        assert_eq!((s.ui.theme.as_str(), s.ui.accent.as_str()), ("midnight", "auto"));
+        for t in THEMES {
+            s.ui.theme = t.to_string();
+            save(&conn, &s).unwrap();
+            assert_eq!(load(&conn).unwrap().ui.theme, *t);
+        }
+        s.ui.theme = "vaporwave".into();
+        assert!(save(&conn, &s).is_err());
+        assert_eq!(load(&conn).unwrap().ui.theme, "crimson", "a rejected save changes nothing");
+    }
+
+    #[test]
+    fn settings_from_before_themes_keep_their_look() {
+        let conn = db();
+        store_without_theme(&conn, "cobalt");
+        let s = load(&conn).unwrap();
+        assert_eq!((s.ui.theme.as_str(), s.ui.accent.as_str()), ("midnight", "auto"));
+        assert!(s.ui.glass);
+
+        let conn = db();
+        store_without_theme(&conn, "rose");
+        let s = load(&conn).unwrap();
+        assert_eq!((s.ui.theme.as_str(), s.ui.accent.as_str()), ("midnight", "rose"), "a chosen accent stays an override");
+    }
+
+    #[test]
+    fn cobalt_chosen_over_a_theme_is_kept() {
+        let conn = db();
+        let mut s = load(&conn).unwrap();
+        s.ui.theme = "nordic".into();
+        s.ui.accent = "cobalt".into();
+        save(&conn, &s).unwrap();
+        assert_eq!(load(&conn).unwrap().ui.accent, "cobalt");
+    }
 }

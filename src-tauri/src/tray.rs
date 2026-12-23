@@ -3,14 +3,24 @@
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime, Wry};
 
 pub const TRAY_ID: &str = "main-tray";
 
-pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+/// The greyed-out status line in the menu.
+struct Status(MenuItem<Wry>);
+
+pub fn set_status(app: &AppHandle, text: &str) {
+    if let Some(s) = app.try_state::<Status>() {
+        let _ = s.0.set_text(text);
+    }
+}
+
+pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Games Cloud", true, None::<&str>)?;
     let sync = MenuItem::with_id(app, "sync_now", "Sync Now", true, None::<&str>)?;
-    let status = MenuItem::with_id(app, "status", "All saves up to date", false, None::<&str>)?;
+    let status = MenuItem::with_id(app, "status", "Starting…", false, None::<&str>)?;
+    app.manage(Status(status.clone()));
     let quit = MenuItem::with_id(app, "quit", "Quit Games Cloud", true, Some("CmdOrCtrl+Q"))?;
     let menu = Menu::with_items(
         app,

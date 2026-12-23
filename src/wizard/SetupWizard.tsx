@@ -40,6 +40,8 @@ export function SetupWizard() {
       }
       if (firstGame.name.trim()) await addGame(firstGame);
       await saveSettings(() => ({ ...draft, onboardingComplete: true }));
+      // Only once setup really was saved (saveSettings reports its own errors).
+      if (useApp.getState().settings?.onboardingComplete) useApp.setState({ tutorialOffer: true, view: "library", settingsTab: null });
       // First run: pull in installed store games right away (later launches scan from Rust).
       if (draft.library.autoScanOnStartup) void useApp.getState().scanLibraries(true);
     } catch (e) {
@@ -54,7 +56,7 @@ export function SetupWizard() {
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
 
       <motion.div initial={{ opacity: 0, y: 20, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 200, damping: 26 }}
-        className="relative flex h-[580px] w-[760px] max-w-[calc(100vw-48px)] flex-col overflow-hidden rounded-2xl bg-surface shadow-[0_32px_64px_-24px_rgb(0_0_0/0.8)] ring-1 ring-line">
+        className="relative flex h-[580px] w-[760px] max-w-[calc(100vw-48px)] flex-col overflow-hidden rounded-2xl glass">
         {/* progress */}
         <div className="flex items-center gap-2 px-8 pt-7">
           {STEPS.map((label, i) => (
@@ -120,14 +122,14 @@ function Choice({ selected, onClick, icon, title, desc, badge, disabled, reserve
   return (
     <button onClick={onClick} disabled={disabled}
       className={clsx("flex w-full items-start gap-4 rounded-xl p-4 text-left ring-1 transition-all active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50",
-        selected ? "bg-accent-500/[0.07] ring-accent-500/60" : "bg-surface-2 ring-line hover:ring-line-strong")}>
+        selected ? "bg-accent-500/[0.07] ring-accent-500/60" : "glaze bg-white/[0.04] ring-line hover:ring-line-strong")}>
       <div className={clsx("grid size-10 shrink-0 place-items-center rounded-xl", selected ? "bg-accent-500/15 text-accent-400" : "bg-slate-400/[0.08] text-muted")}>{icon}</div>
       {/* `reserve` leaves room for an action button overlaid on the right. */}
       <div className={clsx("min-w-0 flex-1", reserve && "pr-40")}>
         <div className="flex items-center gap-2 text-sm font-medium">{title}{badge}</div>
         <div className="mt-0.5 text-xs leading-relaxed text-muted">{desc}</div>
       </div>
-      <div className={clsx("mt-1 grid size-5 place-items-center rounded-full ring-1 transition", selected ? "bg-accent-500 text-white ring-accent-500" : "ring-slate-400/30")}>
+      <div className={clsx("mt-1 grid size-5 place-items-center rounded-full ring-1 transition", selected ? "bg-accent-500 text-on-accent ring-accent-500" : "ring-slate-400/30")}>
         {selected && <Check size={12} strokeWidth={3} />}
       </div>
     </button>
@@ -154,7 +156,7 @@ function WelcomeStep({ draft, patch, onNext }: StepProps & { onNext: () => void 
           icon={<CloudOff size={18} />} title="Continue offline" desc="No account needed. Keep snapshots on this device or a NAS — connect Google Drive later in Settings." />
       </div>
       <div className="mt-auto flex items-end justify-between gap-4 pt-6">
-        <label className="space-y-1.5">
+        <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-muted">This device is called</span>
           <Input className="w-64" value={draft.deviceName} onChange={(e) => patch((s) => ({ ...s, deviceName: e.target.value }))} />
         </label>

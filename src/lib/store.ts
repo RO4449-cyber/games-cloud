@@ -1,10 +1,12 @@
 import { create } from "zustand";
-import { api, on } from "./api";
-import type { ScanReport, AppInfo, Game, GameExited, GameUpdate, GoogleStatus, NewGame, RunningInfo, SessionSummary, Settings, SyncReport } from "./types";
+import { api, enterSandboxWorld, leaveSandboxWorld, on } from "./api";
+import { LS } from "./mock";
+import { demoData, demoSettings, demoSignIn } from "./sandbox";
+import type { ScanReport, AppInfo, AutoReport, Game, GameExited, GameUpdate, GoogleStatus, NewGame, RunningInfo, SessionSummary, Settings, SyncReport } from "./types";
 
-export type View = "library" | "favorites" | "recent" | "activity" | "doctor" | "settings" | "game";
+export type View = "library" | "favorites" | "recent" | "activity" | "doctor" | "stats" | "settings" | "game";
 
-export interface Toast { id: number; tone: "info" | "error" | "good"; text: string; summary?: SessionSummary }
+export interface Toast { id: number; tone: "info" | "error" | "good"; text: string; summary?: SessionSummary; action?: { label: string; run: () => void } }
 
 interface AppStore {
   ready: boolean;
@@ -39,7 +41,18 @@ interface AppStore {
   launch: (id: string) => Promise<void>;
   stop: (id: string) => Promise<void>;
   dismissCrash: () => void;
-  toast: (text: string, tone?: Toast["tone"]) => void;
+  /** Quick search (⌘K). */
+  palette: boolean;
+  setPalette: (open: boolean) => void;
+  /** Full-screen, controller-first view. */
+  bigPicture: boolean;
+  setBigPicture: (on: boolean) => void;
+  /** Open a random game's page, leaning towards ones not played yet. */
+  surprise: () => void;
+  findingSaves: boolean;
+  /** Look for save locations of games that have none. */
+  findSaves: () => Promise<void>;
+  toast: (text: string, tone?: Toast["tone"], action?: Toast["action"]) => void;
   dropToast: (id: number) => void;
   /** Cloud sync in progress (Sync Now). */
   syncing: boolean;
@@ -48,7 +61,7 @@ interface AppStore {
   attentionGameId: string | null;
   openAttention: (gameId: string | null) => void;
   reloadSettings: () => Promise<void>;
-  /** Settings tab to show when Settings opens next (deep links). */
+  /** Open Settings tab; null means the first one. */
   settingsTab: string | null;
   openSettings: (tab: string) => void;
   /** Session the Crash Doctor drawer should open on (deep link from the crash prompt). */
@@ -63,7 +76,31 @@ interface AppStore {
   signIn: { folderAccess: boolean; onDone?: (s: GoogleStatus) => void } | null;
   startSignIn: (opts?: { folderAccess?: boolean; onDone?: (s: GoogleStatus) => void }) => void;
   closeSignIn: () => void;
+  /** Game page tab. In the store so the tour can open one and leaving the tour can restore it. */
+  gameTab: GameTab;
+  setGameTab: (t: GameTab) => void;
+
+  /** Tutorial: demo games in memory instead of the real backend. */
+  sandbox: boolean;
+  /** Changes whenever the backend is swapped; the UI is keyed on it so no component keeps data from the other side. */
+  world: number;
+  /** Index of the highlighted tour spot, or null when just exploring the demo. */
+  tourSpot: number | null;
+  setTourSpot: (i: number | null) => void;
+  /** Offer the tutorial (set when the setup wizard finishes). */
+  tutorialOffer: boolean;
+  startTutorial: () => void;
+  exitTutorial: () => void;
+  /** Tutorial only: skip ahead to the signed-in state for steps that need it. */
+  demoSignIn: () => void;
 }
+
+export type GameTab = "overview" | "saves" | "launch";
+type Data = { [K in keyof AppStore as AppStore[K] extends (...args: never[]) => unknown ? never : K]: AppStore[K] };
+
+/** The real app's UI state while the tutorial runs, and the tutorial's own storage. */
+let suspended: Data | null = null;
+let demo: ReturnType<typeof demoData> | null = null;
 
 const NO_SAVES = /has no save locations|No save files found/;
 
@@ -128,7 +165,13 @@ export const useApp = create<AppStore>((set, get) => ({
       }),
       // SteamGridDB art arriving for freshly scanned games.
       on("library://artwork", (g) => set({ games: get().games.map((x) => (x.id === g.id ? g : x)) })),
-      on("sync://done", async () => set({ syncing: false, games: await api.listGames(), backupTick: get().backupTick + 1 })),
+      on("sync://done", async () => {
+        // Settings too: the first sync may have filled in the account's address.
+        const [games, settings] = await Promise.all([api.listGames(), get().settings?.googleEmail ? get().settings : api.getSettings()]);
+        set({ syncing: false, games, settings, backupTick: get().backupTick + 1 });
+      }),
+      // A tray "Sync Now" that couldn't run.
+      on("sync://failed", (why) => { set({ syncing: false }); get().toast(why, "error"); }),
       on("sync://queue", async () => set({ games: await api.listGames(), backupTick: get().backupTick + 1 })),
       // Menu bar / tray "Sync Now" is handled by the Rust worker; reflect it here.
       on("tray://sync-now", () => set({ syncing: true })),
@@ -139,6 +182,7 @@ export const useApp = create<AppStore>((set, get) => ({
         if (d.error) get().toast(`${d.gameName}: backup failed — ${d.error}`, "error");
         else if (o?.status === "blocked") get().toast(`${d.gameName}: backup paused — ${o.warnings[0]}. Review it in the Saves tab.`, "error");
       }),
+      on("saves://found", (rep) => { set({ backupTick: get().backupTick + 1 }); reportSaves(rep); }),
       on("session://summary", (summary) => {
         if (summary.durationSeconds <= 0 && !summary.backup) return;
         const id = ++toastSeq;
@@ -147,8 +191,8 @@ export const useApp = create<AppStore>((set, get) => ({
       }),
     ];
   },
-  setView: (view) => set({ view }),
-  openGame: (id) => set({ gameId: id, prevView: get().view === "game" ? get().prevView : get().view, view: "game" }),
+  setView: (view) => set({ view, settingsTab: view === get().view ? get().settingsTab : null }),
+  openGame: (id) => set({ gameId: id, gameTab: "overview", prevView: get().view === "game" ? get().prevView : get().view, view: "game" }),
   setSearch: (search) => set({ search }),
   saveSettings: async (patch) => {
     const cur = get().settings;
@@ -176,13 +220,17 @@ export const useApp = create<AppStore>((set, get) => ({
   },
   replaceGame: (g) => set({ games: get().games.map((x) => (x.id === g.id ? g : x)) }),
   deleteGame: async (id) => {
-    await api.deleteGame(id);
+    try {
+      await api.deleteGame(id);
+    } catch (e) {
+      return get().toast(String(e), "error");
+    }
     set({ games: get().games.filter((g) => g.id !== id), ...(get().gameId === id ? { view: get().prevView, gameId: null } : {}) });
   },
   toggleFavorite: async (id) => {
     const g = get().games.find((x) => x.id === id);
     if (!g) return;
-    get().replaceGame(await api.setFavorite(id, !g.favorite));
+    try { get().replaceGame(await api.setFavorite(id, !g.favorite)); } catch (e) { get().toast(String(e), "error"); }
   },
   launch: async (id) => {
     try {
@@ -198,11 +246,37 @@ export const useApp = create<AppStore>((set, get) => ({
       get().toast(String(e), "error");
     }
   },
+  palette: false,
+  setPalette: (palette) => set({ palette }),
   dismissCrash: () => set({ crash: null }),
-  toast: (text, tone = "info") => {
+  bigPicture: false,
+  setBigPicture: (bigPicture) => set({ bigPicture, palette: false }),
+  surprise: () => {
+    const free = get().games.filter((g) => !get().running[g.id]);
+    const fresh = free.filter((g) => !g.lastPlayedAt);
+    const pool = fresh.length && Math.random() < 0.6 ? fresh : free;
+    if (!pool.length) return get().toast("Add some games first", "info");
+    get().openGame(pool[Math.floor(Math.random() * pool.length)].id);
+  },
+  findingSaves: false,
+  findSaves: async () => {
+    if (get().findingSaves) return;
+    set({ findingSaves: true });
+    try {
+      const rep = await api.findSaves();
+      set({ backupTick: get().backupTick + 1 });
+      if (rep.found.length) reportSaves(rep);
+      else get().toast(rep.checked ? `No saves found yet for ${rep.checked} game${rep.checked === 1 ? "" : "s"}. Most games create them the first time you play.` : "Every game already has its save locations", "info");
+    } catch (e) {
+      get().toast(String(e), "error");
+    } finally {
+      set({ findingSaves: false });
+    }
+  },
+  toast: (text, tone = "info", action) => {
     const id = ++toastSeq;
-    set({ toasts: [...get().toasts, { id, text, tone }] });
-    setTimeout(() => get().dropToast(id), tone === "error" ? 6000 : 4000);
+    set({ toasts: [...get().toasts, { id, text, tone, action }] });
+    setTimeout(() => get().dropToast(id), action ? 10_000 : tone === "error" ? 6000 : 4000);
   },
   dropToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
   doctorSessionId: null,
@@ -251,6 +325,7 @@ export const useApp = create<AppStore>((set, get) => ({
     get().toast(
       problems.length ? `Back up all: ${parts.join(" · ") || "done"} — needs attention: ${problems.join(", ")}` : `Back up all: ${parts.join(" · ") || "nothing to back up"}`,
       problems.length ? "error" : created ? "good" : "info",
+      noSaves ? { label: "Find saves", run: () => void get().findSaves() } : undefined,
     );
   },
   signIn: null,
@@ -273,7 +348,57 @@ export const useApp = create<AppStore>((set, get) => ({
   reloadSettings: async () => set({ settings: await api.getSettings() }),
   settingsTab: null,
   openSettings: (tab) => set({ settingsTab: tab, view: "settings" }),
+  gameTab: "overview",
+  setGameTab: (gameTab) => set({ gameTab }),
+
+  sandbox: false,
+  world: 0,
+  tourSpot: null,
+  setTourSpot: (tourSpot) => set({ tourSpot }),
+  tutorialOffer: false,
+  startTutorial: () => {
+    const cur = get();
+    // An open Google sign-in belongs to the real app; let it finish first.
+    if (!cur.settings || (!cur.sandbox && cur.signIn)) return;
+    // Restarting from inside the sandbox keeps the original real state.
+    suspended ??= Object.fromEntries(Object.entries(cur).filter(([, v]) => typeof v !== "function")) as unknown as Data;
+    demo = demoData(suspended.settings!);
+    enterSandboxWorld(demo);
+    set({
+      sandbox: true, world: cur.world + 1, tourSpot: 0, tutorialOffer: false,
+      settings: demoSettings(suspended.settings!), games: JSON.parse(demo.getItem(LS.games)!) as Game[], running: {},
+      view: "library", prevView: "library", gameId: null, gameTab: "overview", settingsTab: null, search: "", crash: null, toasts: [],
+      backingUp: {}, backingUpAll: false, scanning: false, syncing: false, palette: false, bigPicture: false, findingSaves: false, signIn: null, doctorSessionId: null, attentionGameId: null,
+    });
+  },
+  exitTutorial: () => {
+    const real = suspended;
+    if (!real) return;
+    leaveSandboxWorld(() => {
+      suspended = null;
+      demo = null;
+      // Toasts are timed messages; the ones from before have long expired.
+      set({ ...real, sandbox: false, tourSpot: null, tutorialOffer: false, world: get().world + 1, toasts: [] });
+    });
+    // Games may have been played, scanned or synced for real in the meantime.
+    void Promise.all([api.listGames(), api.runningGames()])
+      .then(([games, running]) => set({ games, running: Object.fromEntries(running.map((r) => [r.gameId, r])) }))
+      .catch((e) => get().toast(String(e), "error"));
+  },
+  demoSignIn: () => {
+    if (!demo) return;
+    demoSignIn(demo);
+    void get().reloadSettings();
+  },
 }));
+
+function reportSaves(rep: AutoReport) {
+  const { toast, backupGame } = useApp.getState();
+  const names = rep.found.slice(0, 3).map((f) => f.gameName).join(", ");
+  const more = rep.found.length > 3 ? ` and ${rep.found.length - 3} more` : "";
+  toast(`Found where ${names}${more} ${rep.found.length === 1 ? "keeps its" : "keep their"} saves`, "good",
+    rep.backupFollows ? undefined : { label: "Back up now", run: () => void (async () => { for (const f of rep.found) await backupGame(f.gameId); })() });
+}
 
 /** Summarise a sync in one toast; conflicts and needed actions get their own. */
 function reportSync(rep: SyncReport) {

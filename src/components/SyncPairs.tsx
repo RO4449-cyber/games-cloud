@@ -1,3 +1,4 @@
+import { confirmAction } from "./Confirm";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -37,10 +38,10 @@ export function SyncPairs({ cloudReady }: { cloudReady: boolean }) {
   const unpaired = others.filter((d) => !pairs.some((p) => p.device.id === d.id));
   const pair = async (id: string) => { try { setPairs(await api.createPair(id)); } catch (e) { toast(String(e), "error"); } };
   const unpair = async (p: Pair) => {
-    if (!confirm(`Unpair ${p.device.name}? Shared games stop syncing to and from it. No files are deleted.`)) return;
-    setPairs(await api.deletePair(p.id));
+    if (!(await confirmAction({ title: `Unpair ${p.device.name}?`, body: "Shared games stop syncing to and from it. No files are deleted.", action: "Unpair", danger: true }))) return;
+    try { setPairs(await api.deletePair(p.id)); } catch (e) { toast(String(e), "error"); }
   };
-  const unshare = async (p: Pair, g: SharedGame) => setPairs(await api.unsharePairGame(p.id, g.gameId));
+  const unshare = async (p: Pair, g: SharedGame) => { try { setPairs(await api.unsharePairGame(p.id, g.gameId)); } catch (e) { toast(String(e), "error"); } };
 
   return (
     <>
@@ -60,7 +61,7 @@ export function SyncPairs({ cloudReady }: { cloudReady: boolean }) {
       )}
 
       {pairs.map((p) => (
-        <section key={p.id} className="space-y-2">
+        <section key={p.id} data-tour="pair" className="space-y-2">
           <h2 className="flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-slate-500">
             <Link2 size={12} />Paired with {p.device.name}
           </h2>
@@ -176,7 +177,7 @@ function ShareDialog({ edit, onClose, onSaved }: { edit: { pair: Pair; shared?: 
 
   return (
     <Modal wide open={!!edit} onClose={onClose} title={edit?.shared ? `Mapping — ${edit.shared.gameName}` : `Share a game with ${edit?.pair.device.name ?? ""}`}>
-      <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
+      <div className="max-h-[min(70vh,calc(100vh-var(--banner-h,0px)-224px))] space-y-5 overflow-y-auto pr-1">
         {!edit?.shared && (
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-muted">Game on this device</span>

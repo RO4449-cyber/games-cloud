@@ -4,8 +4,12 @@ export type AccountMode = "offline" | "google";
 export type StorageKind = "drive_app_data" | "drive_folder" | "local";
 export type AiProvider = "none" | "openai" | "anthropic" | "gemini" | "ollama";
 export type GameSource = "local" | "steam" | "gog" | "epic" | "wine";
-export type Accent = "cobalt" | "indigo" | "emerald" | "amber" | "rose";
+export type ThemeId = "midnight" | "obsidian" | "slate" | "nordic" | "crimson";
+/** "auto" follows the theme; the others override it. */
+export type Accent = "auto" | "cobalt" | "indigo" | "emerald" | "amber" | "rose";
 export type SyncStatus = "synced" | "syncing" | "queued" | "conflict" | "error" | "offline";
+
+export type LibrarySort = "recent" | "name" | "playtime";
 
 export interface Settings {
   onboardingComplete: boolean;
@@ -16,9 +20,9 @@ export interface Settings {
   storage: { kind: StorageKind; location: string | null; syncIntervalMinutes: number };
   ai: { provider: AiProvider; model: string | null; ollamaUrl: string; redactSecrets: boolean };
   backup: { encryptionEnabled: boolean; keepLast: number; verifySha256: boolean };
-  ui: { runInBackground: boolean; launchAtLogin: boolean; gamepadNavigation: boolean; reduceMotion: boolean; accent: Accent };
+  ui: { runInBackground: boolean; launchAtLogin: boolean; gamepadNavigation: boolean; reduceMotion: boolean; theme: ThemeId; accent: Accent; glass: boolean };
   wine: { extraPrefixPaths: string[]; defaultBottleId: string | null };
-  library: { autoScanOnStartup: boolean };
+  library: { autoScanOnStartup: boolean; autoFindSaves: boolean; sort: LibrarySort };
 }
 
 export type GraphicsBackend = "d3dmetal" | "dxvk" | "dxmt" | "wined3d";
@@ -172,6 +176,12 @@ export interface StorageInfo { provider: string; location: string }
 // ---------------------------------------------------------------- Phase 3.5: store library scan
 
 export interface ScanReport { found: number; added: Game[]; matched: number; ignored: number; steam: number; gog: number; epic: number }
+
+/** A finished session, for the Stats page. */
+export interface PlaySpan { gameId: string; startedAt: string; endedAt: string }
+/** Result of the automatic save-location search. */
+export interface AutoReport { checked: number; found: { gameId: string; gameName: string; locations: number }[]; backupFollows: boolean }
+export interface DriveCheck { location: string; millis: number }
 
 // ---------------------------------------------------------------- Phase 4: Google, sync, pairs
 

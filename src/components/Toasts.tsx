@@ -7,16 +7,20 @@ import type { SessionSummary } from "../lib/types";
 export function Toasts() {
   const { toasts, dropToast } = useApp();
   return (
-    <div className="pointer-events-none fixed bottom-5 right-5 z-[60] flex w-80 flex-col gap-2">
+    <div className="pointer-events-none fixed bottom-5 right-5 z-[75] flex w-80 flex-col gap-2">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div key={t.id} layout initial={{ opacity: 0, y: 16, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: 40 }}
             role={t.tone === "error" ? "alert" : "status"}
-            className="glass pointer-events-auto !bg-surface/95 flex items-start gap-3 rounded-2xl px-4 py-3 text-sm shadow-2xl">
+            className="glass pointer-events-auto flex items-start gap-3 rounded-2xl px-4 py-3 text-sm shadow-2xl">
             <span className={clsx("mt-0.5", t.tone === "error" ? "text-rose-300" : t.tone === "good" ? "text-emerald-300" : "text-accent-300")}>
               {t.tone === "error" ? <AlertTriangle size={16} /> : t.tone === "good" ? <CheckCircle2 size={16} /> : <Info size={16} />}
             </span>
-            {t.summary ? <Summary s={t.summary} /> : <span className="flex-1 leading-snug">{t.text}</span>}
+            {t.summary ? <Summary s={t.summary} /> : (
+              <div className="min-w-0 flex-1 leading-snug">{t.text}
+                {t.action && <button onClick={() => { dropToast(t.id); t.action!.run(); }} className="mt-1.5 block text-[13px] font-medium text-accent-300 hover:text-accent-200">{t.action.label}</button>}
+              </div>
+            )}
             <button onClick={() => dropToast(t.id)} aria-label="Dismiss" className="text-muted hover:text-fg"><X size={14} /></button>
           </motion.div>
         ))}

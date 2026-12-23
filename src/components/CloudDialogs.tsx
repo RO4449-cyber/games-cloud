@@ -1,3 +1,4 @@
+import { fmtDateTime } from "../lib/format";
 import { motion } from "framer-motion";
 import { Clock, Cloud, HardDrive, KeyRound, Laptop, Link2, Loader2, LogIn, Monitor, Timer } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -9,7 +10,7 @@ import { Button, Input, Pill } from "./ui";
 
 /** Local-time label for a UTC timestamp from the backend. */
 export const localTime = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Unknown";
+  iso ? fmtDateTime(iso) : "Unknown";
 
 // ------------------------------------------------------------------ Google sign-in
 
@@ -29,7 +30,9 @@ export function GoogleSignInButton({ folderAccess = false, label, onDone, size =
 export function useGoogleStatus() {
   const [st, setSt] = useState<GoogleStatus | null>(null);
   const refresh = () => api.googleStatus().then(setSt).catch(() => {});
-  useEffect(() => { refresh(); }, []);
+  // Signing in can happen elsewhere too (the sidebar), so follow the account in settings.
+  const account = useApp((s) => s.settings?.googleEmail);
+  useEffect(() => { refresh(); }, [account]);
   return [st, refresh, setSt] as const;
 }
 

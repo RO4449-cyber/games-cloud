@@ -3,13 +3,15 @@
 //   A (0)               activate the focused control
 //   B (1)               back: close the top dialog or drawer, or leave a game page
 //   LB / RB (4 / 5)     previous / next sidebar section
+//   Start (9)           open or close Big Picture; there, X (2) backs up and Y (3) favorites
 // Focus stays inside the top-most dialog or drawer while one is open.
 
 import { useEffect } from "react";
+import { SPOTS } from "../tour/spots";
 import { useApp, type View } from "./store";
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const SECTIONS: View[] = ["library", "favorites", "recent", "activity", "doctor", "settings"];
+const SECTIONS: View[] = ["library", "favorites", "recent", "stats", "activity", "doctor", "settings"];
 type Dir = "up" | "down" | "left" | "right";
 
 function visible(el: HTMLElement): boolean {
@@ -17,6 +19,16 @@ function visible(el: HTMLElement): boolean {
   if (r.width < 2 || r.height < 2) return false;
   const st = getComputedStyle(el);
   return st.visibility !== "hidden" && st.display !== "none" && !el.closest("[aria-hidden=true], [inert]");
+}
+
+/** During the tour, only its card and the highlighted element are reachable (as with the mouse). */
+function tourCandidates(): HTMLElement[] | null {
+  const card = document.querySelector<HTMLElement>("[data-tour-card]");
+  if (!card) return null;
+  const { tourSpot } = useApp.getState();
+  const target = tourSpot === null ? null : document.querySelector<HTMLElement>(`[data-tour="${SPOTS[tourSpot]?.target}"]`);
+  const inTarget = target ? [...(target.matches(FOCUSABLE) ? [target] : []), ...target.querySelectorAll<HTMLElement>(FOCUSABLE)] : [];
+  return [...inTarget, ...card.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(visible);
 }
 
 /** The region navigation is confined to: top dialog, else open drawer, else the page. */
@@ -28,6 +40,10 @@ export function scope(): ParentNode {
 }
 
 export function candidates(root: ParentNode = scope()): HTMLElement[] {
+  if (!document.querySelector("[role=dialog][aria-modal=true]")) {
+    const tour = tourCandidates();
+    if (tour) return tour;
+  }
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(visible);
 }
 
@@ -59,7 +75,7 @@ export function nextInDirection(from: DOMRect, dir: Dir, els: { el: HTMLElement;
   return best;
 }
 
-function move(dir: Dir) {
+export function move(dir: Dir) {
   const els = candidates();
   if (!els.length) return;
   const active = document.activeElement as HTMLElement | null;
@@ -81,6 +97,11 @@ function focus(el: HTMLElement) {
 function back() {
   const app = useApp.getState();
   const dialogs = [...document.querySelectorAll<HTMLElement>("[role=dialog][aria-modal=true]")].filter(visible);
+  const card = document.querySelector("[data-tour-card]");
+  if (card && !dialogs.length) {
+    card.querySelector<HTMLElement>("[data-tour-back]:not([disabled])")?.click();
+    return;
+  }
   if (dialogs.length || document.querySelector("[data-drawer]")) {
     // Modals and the drawer close on Escape.
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -91,9 +112,21 @@ function back() {
 
 function cycle(step: 1 | -1) {
   const app = useApp.getState();
-  if (document.querySelector("[role=dialog][aria-modal=true], [data-drawer]")) return;
+  if (document.querySelector("[role=dialog][aria-modal=true], [data-drawer], [data-tour-card]")) return;
   const i = Math.max(0, SECTIONS.indexOf(app.view === "game" ? app.prevView : app.view));
   app.setView(SECTIONS[(i + step + SECTIONS.length) % SECTIONS.length]);
+}
+
+/** Big Picture, unless another dialog is on top of it. */
+function bigPictureOnTop(): HTMLElement | null {
+  const s = scope();
+  return s instanceof HTMLElement && s.hasAttribute("data-big-picture") ? s : null;
+}
+
+function toggleBigPicture() {
+  const app = useApp.getState();
+  if (app.bigPicture ? !bigPictureOnTop() : document.querySelector("[role=dialog][aria-modal=true], [data-drawer], [data-tour-card]")) return;
+  app.setBigPicture(!app.bigPicture);
 }
 
 function activate() {
@@ -121,8 +154,12 @@ export function useGamepad(enabled: boolean) {
     window.addEventListener("gamepadconnected", onConnect);
 
     const tick = (now: number) => {
+      // The controller belongs to the game while one is in front. Forget what was held, so a button
+      // pressed there doesn't count as a new press on the way back.
+      const mine = document.hasFocus();
       for (const pad of navigator.getGamepads()) {
         if (!pad || !pad.connected) continue;
+        if (!mine) { prev.set(pad.index, pad.buttons.map((b) => b.pressed)); continue; }
         const was = prev.get(pad.index) ?? [];
         const btn = (i: number) => !!pad.buttons[i]?.pressed;
         const pressed = (i: number) => btn(i) && !was[i];
@@ -149,6 +186,9 @@ export function useGamepad(enabled: boolean) {
         }
         if (pressed(0)) activate();
         if (pressed(1)) back();
+        if (pressed(2)) bigPictureOnTop()?.querySelector<HTMLElement>("[data-bp=backup]:not([disabled])")?.click();
+        if (pressed(3)) bigPictureOnTop()?.querySelector<HTMLElement>("[data-bp=favorite]")?.click();
+        if (pressed(9)) toggleBigPicture();
         if (pressed(4)) cycle(-1);
         if (pressed(5)) cycle(1);
         prev.set(pad.index, pad.buttons.map((b) => b.pressed));

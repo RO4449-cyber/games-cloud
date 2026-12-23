@@ -50,12 +50,13 @@ fn status(state: &AppState) -> AppResult<GoogleStatus> {
         Ok(_) => (true, None),
         Err(e) => (false, Some(e.to_string())),
     };
-    let (access, refresh) = oauth::KeyringStore.load()?;
-    let email = settings::load(&*lock(state)?)?.google_email;
-    Ok(GoogleStatus { configured, config_error, signed_in: refresh.is_some(), email, folder_access: access.is_some_and(|a| a.has_scope(SCOPE_FILE)) })
+    // Runs every time the UI shows the account, so it must not read any secret.
+    let s = settings::load(&*lock(state)?)?;
+    let folder_access = s.google_folder_access.unwrap_or(s.storage.kind == StorageKind::DriveFolder);
+    Ok(GoogleStatus { configured, config_error, signed_in: crate::secrets::has("google_refresh_token"), email: s.google_email, folder_access })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn google_status(state: State<AppState>) -> AppResult<GoogleStatus> {
     status(&state)
 }
@@ -91,6 +92,7 @@ pub async fn google_sign_in(app: AppHandle, folder_access: bool) -> AppResult<Go
         let mut s = settings::load(&conn)?;
         s.account_mode = AccountMode::Google;
         s.google_email = email;
+        s.google_folder_access = Some(access.has_scope(SCOPE_FILE));
         settings::save(&conn, &s)?;
         drop(conn);
         status(state)
@@ -110,7 +112,9 @@ pub fn google_cancel_sign_in() {
 #[tauri::command]
 pub async fn google_sign_out(app: AppHandle) -> AppResult<GoogleStatus> {
     blocking(app, |_, state| {
-        let (access, refresh) = oauth::KeyringStore.load()?;
+        crate::secrets::retry_refused();
+        // Signing out must work even if the keychain refuses to hand over the token to revoke.
+        let (access, refresh) = oauth::KeyringStore.load().unwrap_or((oauth::cached_access(), None));
         if let (Ok(client), Some(token)) = (OAuthClient::load(), refresh.or(access.map(|a| a.token))) {
             oauth::revoke(&oauth::http_client(), &client, &token);
         }
@@ -119,6 +123,7 @@ pub async fn google_sign_out(app: AppHandle) -> AppResult<GoogleStatus> {
         let mut s = settings::load(&conn)?;
         s.account_mode = AccountMode::Offline;
         s.google_email = None;
+        s.google_folder_access = None;
         if s.storage.kind != StorageKind::Local {
             s.storage.kind = StorageKind::Local;
             s.storage.location = None;
@@ -139,13 +144,60 @@ fn running_ids(app: &AppHandle) -> HashSet<String> {
 fn run_sync(app: &AppHandle, state: &AppState) -> AppResult<SyncReport> {
     let ctx = backup_ctx(state)?;
     let rep = cloud::sync_all(&ctx, cloud_of(&ctx)?, &running_ids(app))?;
+    if ctx.settings.google_email.is_none() {
+        // The address couldn't be read at sign-in (offline, say): fill it in now that Drive answered.
+        if let Ok(Some(email)) = crate::storage::drive(&ctx.settings).and_then(|d| d.account_email()) {
+            let conn = lock(state)?;
+            let mut s = settings::load(&conn)?;
+            s.google_email = Some(email);
+            settings::save(&conn, &s)?;
+        }
+    }
     let _ = app.emit("sync://done", &rep);
     Ok(rep)
 }
 
 #[tauri::command]
 pub async fn sync_now(app: AppHandle) -> AppResult<SyncReport> {
-    blocking(app, run_sync).await
+    blocking(app, |app, state| {
+        crate::secrets::retry_refused();
+        run_sync(app, state)
+    })
+    .await
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveCheck {
+    pub location: String,
+    pub millis: u64,
+}
+
+/// Write a small file, read it back, compare, delete it. Proves uploads and downloads work.
+fn round_trip(remote: &dyn crate::storage::CloudProvider) -> AppResult<()> {
+    let key = format!("connection-test-{}.txt", uuid::Uuid::new_v4());
+    let body = format!("Games Cloud connection test {key}");
+    remote.put_bytes(&key, body.as_bytes())?;
+    let back = remote.get_bytes(&key);
+    // Clean up even if reading failed.
+    let deleted = remote.delete(&key);
+    if back? != body.as_bytes() {
+        return Err(AppError::Msg("Google Drive returned different data than was uploaded".into()));
+    }
+    deleted
+}
+
+#[tauri::command]
+pub async fn test_drive(app: AppHandle) -> AppResult<DriveCheck> {
+    blocking(app, |_, state| {
+        crate::secrets::retry_refused();
+        let s = settings::load(&*lock(state)?)?;
+        let remote = crate::storage::drive(&s)?;
+        let t = Instant::now();
+        round_trip(remote.as_ref())?;
+        Ok(DriveCheck { location: crate::storage::CloudProvider::describe(remote.as_ref()), millis: t.elapsed().as_millis() as u64 })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -156,6 +208,7 @@ pub fn sync_queue(state: State<AppState>) -> AppResult<Vec<QueueItem>> {
 #[tauri::command]
 pub async fn sync_retry_queue(app: AppHandle) -> AppResult<cloud::QueueReport> {
     blocking(app, |app, state| {
+        crate::secrets::retry_refused();
         cloud::retry_now(&*lock(state)?)?;
         let ctx = backup_ctx(state)?;
         let rep = cloud::process_queue(&ctx, cloud_of(&ctx)?)?;
@@ -198,7 +251,8 @@ pub fn start_worker(app: &AppHandle) {
     std::thread::Builder::new()
         .name("cloud-sync".into())
         .spawn(move || {
-            let mut last_full = Instant::now() - Duration::from_secs(24 * 3600) + Duration::from_secs(20);
+            // None = not yet this run. (Subtracting from Instant::now() panics on Windows soon after boot.)
+            let mut last_full: Option<Instant> = None;
             loop {
                 for _ in 0..30 {
                     std::thread::sleep(Duration::from_secs(1));
@@ -208,18 +262,34 @@ pub fn start_worker(app: &AppHandle) {
                 }
                 let state = app.state::<AppState>();
                 let Ok(s) = lock(&state).and_then(|c| settings::load(&c)) else { continue };
-                if s.storage.kind == StorageKind::Local || !s.onboarding_complete || cloud::is_syncing() {
+                if s.storage.kind == StorageKind::Local || !s.onboarding_complete {
+                    crate::tray::set_status(&app, "Saves stay on this device");
+                    // Answer the tray's Sync Now, or the UI would show "Syncing…" forever.
+                    if kick.swap(false, Ordering::SeqCst) {
+                        let _ = app.emit("sync://failed", "Nothing to sync to yet. Choose Google Drive in Settings → Account & Cloud.");
+                    }
+                    continue;
+                }
+                if cloud::is_syncing() {
                     continue;
                 }
                 // 0 = "on exit only": no periodic pulls; the queue still flushes and Sync Now works.
-                let periodic = s.storage.sync_interval_minutes > 0 && last_full.elapsed() >= Duration::from_secs(u64::from(s.storage.sync_interval_minutes) * 60);
-                let full = kick.swap(false, Ordering::SeqCst) || periodic;
+                let periodic = s.storage.sync_interval_minutes > 0 && last_full.is_none_or(|t| t.elapsed() >= Duration::from_secs(u64::from(s.storage.sync_interval_minutes) * 60));
+                let asked = kick.swap(false, Ordering::SeqCst);
+                if asked {
+                    crate::secrets::retry_refused();
+                }
+                let full = asked || periodic;
                 let result = if full {
-                    last_full = Instant::now();
+                    last_full = Some(Instant::now());
+                    crate::tray::set_status(&app, "Syncing…");
                     run_sync(&app, &state).map(|_| ())
                 } else {
                     let pending = lock(&state).and_then(|c| Ok(c.query_row("SELECT count(*) FROM sync_queue", [], |r| r.get::<_, i64>(0))?)).unwrap_or(0);
                     if pending == 0 {
+                        if last_full.is_none() {
+                            crate::tray::set_status(&app, "Ready to sync");
+                        }
                         continue;
                     }
                     backup_ctx(&state).and_then(|ctx| {
@@ -228,8 +298,22 @@ pub fn start_worker(app: &AppHandle) {
                         Ok(())
                     })
                 };
-                if let Err(e) = result {
-                    log::warn!("background sync: {e}");
+                match result {
+                    Ok(()) => {
+                        let left = lock(&state).and_then(|c| Ok(c.query_row("SELECT count(*) FROM sync_queue", [], |r| r.get::<_, i64>(0))?)).unwrap_or(0);
+                        crate::tray::set_status(&app, &match left {
+                            0 => format!("Synced at {}", chrono::Local::now().format("%H:%M")),
+                            1 => "1 backup waiting to upload".into(),
+                            n => format!("{n} backups waiting to upload"),
+                        });
+                    }
+                    Err(e) => {
+                        log::warn!("background sync: {e}");
+                        crate::tray::set_status(&app, "Last sync failed");
+                        if asked {
+                            let _ = app.emit("sync://failed", e.to_string());
+                        }
+                    }
                 }
             }
         })
@@ -374,4 +458,21 @@ pub async fn dry_run_pair(app: AppHandle, game_id: String, device_id: String, cl
         pairs::dry_run(&ctx, &snap, &mapping)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drive::{DriveProvider, DriveRoot};
+    use crate::fake_drive::{AppDataOnly, FakeDrive};
+
+    #[test]
+    fn drive_check_leaves_nothing_behind() {
+        let fake = FakeDrive::start(&["tok-1"]);
+        let d = DriveProvider::with_api(Arc::new(AppDataOnly), DriveRoot::AppData, &fake.url);
+        round_trip(&d).unwrap();
+        assert!(!fake.names().iter().any(|n| n.starts_with("connection-test")));
+        fake.set_offline(true);
+        assert!(round_trip(&d).is_err());
+    }
 }

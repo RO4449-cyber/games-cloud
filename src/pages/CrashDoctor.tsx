@@ -74,12 +74,13 @@ export function CrashDoctor() {
             return (
               <motion.button
                 key={s.id}
+                data-tour={i === 0 ? "crash-row" : undefined}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(i, 10) * 0.025 }}
                 onClick={() => openDoctor(s.id)}
                 className={clsx(
-                  "flex w-full items-center gap-4 rounded-2xl bg-surface p-3 text-left ring-1 ring-line transition-colors hover:bg-white/[0.05]",
+                  "flex w-full items-center gap-4 rounded-2xl pane p-3 text-left ring-1 ring-line transition-colors hover:bg-white/[0.05]",
                   doctorSessionId === s.id && "ring-accent-400/40",
                 )}
               >

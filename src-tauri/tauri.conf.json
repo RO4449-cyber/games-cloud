@@ -10,6 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "label": "main",
@@ -19,9 +20,17 @@
         "minWidth": 960,
         "minHeight": 600,
         "center": true,
-        "backgroundColor": "#0B0D12",
         "titleBarStyle": "Overlay",
-        "hiddenTitle": true
+        "hiddenTitle": true,
+        "transparent": true,
+        "theme": "Dark",
+        "windowEffects": {
+          "effects": [
+            "hudWindow",
+            "mica"
+          ],
+          "state": "active"
+        }
       }
     ],
     "security": {

@@ -348,9 +348,13 @@ fn check(resp: Response, scope: &str) -> AppResult<Response> {
         return Ok(resp);
     }
     let body: serde_json::Value = resp.json().unwrap_or_default();
+    Err(AppError::Msg(explain(status, &body, scope)))
+}
+
+fn explain(status: reqwest::StatusCode, body: &serde_json::Value, scope: &str) -> String {
     let reason = body["error"]["errors"][0]["reason"].as_str().or(body["error"]["status"].as_str()).unwrap_or("");
     let msg = body["error"]["message"].as_str().unwrap_or("");
-    Err(AppError::Msg(match status.as_u16() {
+    match status.as_u16() {
         401 => "Google sign-in expired — sign in again in Settings".into(),
         403 if reason.contains("insufficient") || msg.contains("insufficient") => {
             if scope.contains(SCOPE_FILE) {
@@ -363,8 +367,12 @@ fn check(resp: Response, scope: &str) -> AppResult<Response> {
         403 if reason.contains("rateLimit") => "Google Drive is rate-limiting requests — will retry".into(),
         404 => "Not found in Google Drive".into(),
         500..=599 => format!("Network error: Google Drive is temporarily unavailable ({status})"),
+        // The Google Cloud project behind the OAuth client has never had the Drive API turned on.
+        403 if reason == "accessNotConfigured" || msg.contains("has not been used in project") => {
+            "The Google Drive API is turned off for this app's Google Cloud project. Turn it on at console.cloud.google.com → APIs & Services, wait a few minutes, then try again. Backups are kept on this device until then.".into()
+        }
         _ => format!("Google Drive error {status}: {msg}"),
-    }))
+    }
 }
 
 impl CloudProvider for DriveProvider {
@@ -535,6 +543,15 @@ mod tests {
         assert_eq!(p2.list("").unwrap().len(), 2);
         assert!(p.describe().contains("Games Cloud"));
         assert_eq!(p.account_email().unwrap().as_deref(), Some("player@example.com"));
+    }
+
+    #[test]
+    fn disabled_api_is_explained() {
+        // As Google really answers when the project hasn't enabled Drive.
+        let body = serde_json::json!({"error": {"code": 403, "status": "PERMISSION_DENIED",
+            "message": "Google Drive API has not been used in project 1 before or it is disabled. Enable it by visiting https://…",
+            "errors": [{"reason": "accessNotConfigured"}]}});
+        assert!(explain(reqwest::StatusCode::FORBIDDEN, &body, crate::oauth::SCOPE_APPDATA).starts_with("The Google Drive API is turned off"));
     }
 
     #[test]

@@ -10,10 +10,10 @@ export function hue(name: string) {
   return h;
 }
 
-/** Matte navy placeholder with a faint per-game tint, so art-less games still differ without neon gradients. */
+/** Matte placeholder in the theme's surface colors with a faint per-game tint, so art-less games still differ without neon gradients. */
 export function fallbackBackground(name: string) {
   const h = hue(name);
-  return `radial-gradient(90% 60% at 15% 0%, hsl(${h} 35% 40% / .22), transparent 70%), linear-gradient(180deg, #111827, #0b101b)`;
+  return `radial-gradient(90% 60% at 15% 0%, hsl(${h} 35% 40% / .22), transparent 70%), linear-gradient(180deg, var(--color-surface-2), var(--color-surface))`;
 }
 
 /** Web URLs pass through; local files (artwork copied from Steam's cache) go through the asset protocol. */

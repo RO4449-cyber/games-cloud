@@ -1,12 +1,12 @@
 import clsx from "clsx";
 import { motion } from "framer-motion";
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useState, type ButtonHTMLAttributes, type Ref, type InputHTMLAttributes, type ReactNode } from "react";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 export function Button({
   variant = "secondary", size = "md", className, children, ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md" | "lg" }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md" | "lg"; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
       className={clsx(
@@ -14,10 +14,10 @@ export function Button({
         size === "sm" && "h-8 px-2.5 text-xs",
         size === "md" && "h-9 px-3.5 text-[13px]",
         size === "lg" && "h-11 px-5 text-sm",
-        variant === "primary" && "bg-accent-500 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12)] hover:bg-accent-600",
-        variant === "secondary" && "bg-surface-2 text-fg ring-1 ring-line hover:bg-[#162032] hover:ring-line-strong",
+        variant === "primary" && "gloss bg-accent-500 text-on-accent hover:bg-accent-600",
+        variant === "secondary" && "glaze bg-white/[0.06] text-fg ring-1 ring-line hover:bg-white/[0.1] hover:ring-line-strong",
         variant === "ghost" && "text-muted hover:bg-white/[0.05] hover:text-fg",
-        variant === "danger" && "bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30 hover:bg-rose-500/25",
+        variant === "danger" && "glaze bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30 hover:bg-rose-500/25",
         className,
       )}
       {...rest}
@@ -38,7 +38,7 @@ export function Toggle({ checked, onChange, disabled, label }: { checked: boolea
       onClick={() => onChange(!checked)}
       className={clsx(
         "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-40",
-        checked ? "bg-accent-500" : "bg-slate-700/70",
+        checked ? "gloss bg-accent-500" : "bg-slate-500/50",
       )}
     >
       <motion.span
@@ -54,7 +54,7 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
   return (
     <input
       className={clsx(
-        "h-9 rounded-lg bg-surface-2 px-3 text-[13px] text-fg ring-1 ring-line placeholder:text-faint transition focus:outline-none focus:ring-accent-500/70",
+        "h-9 rounded-lg bg-white/[0.05] px-3 text-[13px] text-fg ring-1 ring-line placeholder:text-faint transition focus:outline-none focus:ring-accent-500/70",
         // Full width unless the caller sets its own width (clsx doesn't resolve Tailwind conflicts).
         /(^|\s)w-/.test(className ?? "") ? "shrink-0" : "w-full",
         className,
@@ -64,12 +64,25 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
   );
 }
 
+/** An input that saves on Enter or when it loses focus, not on every keystroke. */
+export function CommitInput({ value, onCommit, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onBlur"> & { value: string; onCommit: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const commit = () => {
+    const v = text.trim();
+    if (v !== value) onCommit(v);
+    // A refused value (an empty device name) falls back to the saved one.
+    setText(v || (rest.placeholder ? "" : value));
+  };
+  return <Input {...rest} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />;
+}
+
 export function Row({ title, desc, children, icon }: { title: string; desc?: ReactNode; children?: ReactNode; icon?: ReactNode }) {
   return (
     // Controls wrap under the text when the row is too narrow, instead of squeezing it.
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
       <div className="flex min-w-[min(100%,15rem)] flex-1 basis-60 items-center gap-4">
-        {icon && <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted ring-1 ring-line">{icon}</div>}
+        {icon && <div className="grid size-9 shrink-0 place-items-center rounded-lg glaze bg-white/[0.06] text-muted ring-1 ring-line">{icon}</div>}
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium text-fg">{title}</div>
           {desc && <div className="mt-0.5 text-xs leading-relaxed text-muted">{desc}</div>}
@@ -81,7 +94,7 @@ export function Row({ title, desc, children, icon }: { title: string; desc?: Rea
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx("divide-y divide-line overflow-hidden rounded-xl bg-surface ring-1 ring-line", className)}>{children}</div>;
+  return <div className={clsx("divide-y divide-line overflow-hidden rounded-xl pane ring-1 ring-line", className)}>{children}</div>;
 }
 
 export function Pill({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "good" | "warn" | "bad" | "info" }) {
@@ -105,7 +118,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
   // Unique per instance: a shared layoutId would make sibling controls steal each other's highlight.
   const id = useId();
   return (
-    <div className="inline-flex rounded-lg bg-base/60 p-0.5 ring-1 ring-line">
+    <div className="inline-flex rounded-lg bg-black/25 p-0.5 ring-1 ring-line">
       {options.map((o) => (
         <button
           key={o.value}
@@ -115,7 +128,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
           className={clsx("relative rounded-md px-3 py-1.5 text-xs font-medium transition-colors active:scale-[0.98]", value === o.value ? "text-fg" : "text-muted hover:text-fg")}
         >
           {value === o.value && (
-            <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-md bg-surface-2 shadow-sm ring-1 ring-line-strong" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
+            <motion.span layoutId={`seg-${id}`} className="absolute inset-0 glaze rounded-md bg-white/[0.12] shadow-sm ring-1 ring-line-strong" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
           )}
           <span className="relative">{o.label}</span>
         </button>

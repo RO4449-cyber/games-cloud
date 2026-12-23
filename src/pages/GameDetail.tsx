@@ -1,3 +1,5 @@
+import { confirmAction } from "../components/Confirm";
+import { fmtDateTime } from "../lib/format";
 import clsx from "clsx";
 import { motion } from "framer-motion";
 import { ArrowLeft, Clock, FileText, GitCompare, Image, Play, Square, Star, Trash2, TriangleAlert, Wine } from "lucide-react";
@@ -14,9 +16,8 @@ import { formatDuration, formatPlaytime, timeAgo, useApp } from "../lib/store";
 import type { Attention, PlaySession } from "../lib/types";
 
 export function GameDetail() {
-  const { games, gameId, running, prevView, setView, launch, stop, toggleFavorite, deleteGame } = useApp();
+  const { games, gameId, running, prevView, setView, launch, stop, toggleFavorite, deleteGame, gameTab: tab, setGameTab: setTab } = useApp();
   const game = games.find((g) => g.id === gameId);
-  const [tab, setTab] = useState<"overview" | "saves" | "launch">("overview");
   const [sessions, setSessions] = useState<PlaySession[]>([]);
   const [art, setArt] = useState(false);
   const [log, setLog] = useState<{ title: string; text: string } | null>(null);
@@ -31,7 +32,7 @@ export function GameDetail() {
 
   const crashes = sessions.filter((s) => s.crashed).length;
   const openLog = async (s: PlaySession) => {
-    try { setLog({ title: `Log — ${new Date(s.startedAt).toLocaleString()}`, text: (await api.readSessionLog(s.id)) || "(empty — the game wrote nothing to stdout/stderr)" }); }
+    try { setLog({ title: `Log — ${fmtDateTime(s.startedAt)}`, text: (await api.readSessionLog(s.id)) || "(empty — the game wrote nothing to stdout/stderr)" }); }
     catch (e) { setLog({ title: "Log", text: String(e) }); }
   };
 
@@ -40,8 +41,7 @@ export function GameDetail() {
       {/* hero */}
       <div className="relative h-72 shrink-0 overflow-hidden">
         <Art url={game.heroUrl} className="size-full object-cover" fallback={<div className="size-full" style={{ background: fallbackBackground(game.name) }} />} />
-        <div className="absolute inset-0 bg-gradient-to-t from-base via-base/40 to-transparent" />
-        <div className="ambient pointer-events-none absolute inset-0 mix-blend-screen" />
+        <div className="absolute inset-0 bg-gradient-to-t from-base/90 via-base/30 to-transparent" />
         <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
         <button onClick={() => setView(prevView)} className="glass absolute left-6 top-10 flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm text-slate-200 hover:text-white">
           <ArrowLeft size={15} />Back
@@ -95,7 +95,7 @@ export function GameDetail() {
                   {s.crashed ? <TriangleAlert size={15} /> : <Clock size={15} />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div>{new Date(s.startedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</div>
+                  <div>{fmtDateTime(s.startedAt)}</div>
                   <div className="text-xs text-muted">
                     {!s.endedAt ? "In progress" : !s.tracked ? "Launched via store — not tracked" : formatDuration(Math.round((new Date(s.endedAt).getTime() - new Date(s.startedAt).getTime()) / 1000))}
                     {s.exitCode !== null && s.exitCode !== 0 && ` · exit code ${s.exitCode}`}
@@ -118,8 +118,8 @@ export function GameDetail() {
         )}
 
         <div className="flex justify-end">
-          <Button variant="ghost" className="text-rose-300 hover:text-rose-200" onClick={() => {
-            if (confirm(`Remove ${game.name} from your library? Save files are not touched.`)) deleteGame(game.id);
+          <Button variant="ghost" className="text-rose-300 hover:text-rose-200" onClick={async () => {
+            if (await confirmAction({ title: `Remove ${game.name}?`, body: "It leaves your library, along with its playtime and session history. Save files are not touched.", action: "Remove", danger: true })) void deleteGame(game.id);
           }}><Trash2 size={14} />Remove from library</Button>
         </div>
       </div>
@@ -152,7 +152,7 @@ function AttentionBanner({ gameId, conflict }: { gameId: string; conflict: boole
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="rounded-2xl bg-surface px-5 py-4 ring-1 ring-line">
+    <div className="rounded-2xl pane px-5 py-4 ring-1 ring-line">
       <div className="text-xs text-muted">{label}</div>
       <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
       {sub && <div className="mt-0.5 text-[11px] text-slate-600">{sub}</div>}

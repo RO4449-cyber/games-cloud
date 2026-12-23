@@ -1,3 +1,4 @@
+import { fmtDay, fmtTime } from "../lib/format";
 import clsx from "clsx";
 import { motion } from "framer-motion";
 import { Activity as ActivityIcon, CloudOff, Loader2, Lock, RefreshCw, RotateCw, ShieldCheck, Timer } from "lucide-react";
@@ -36,7 +37,7 @@ export function Activity() {
 
   const groups = new Map<string, ActivityItem[]>();
   for (const it of items ?? []) {
-    const day = new Date(it.createdAt).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+    const day = fmtDay(it.createdAt);
     groups.set(day, [...(groups.get(day) ?? []), it]);
   }
   const total = (items ?? []).reduce((n, i) => n + i.archiveBytes, 0);
@@ -75,7 +76,7 @@ export function Activity() {
                     <div className="truncate"><span className="font-medium">{q.gameName}</span><span className="text-muted"> · backed up {localTime(q.createdAt)}</span></div>
                     <div className="truncate text-xs text-muted">
                       {q.status === "failed"
-                        ? <>Attempt {q.attempts} failed{q.lastError ? ` — ${q.lastError}` : ""}{q.nextAttemptAt ? ` · next try ${new Date(q.nextAttemptAt).toLocaleTimeString(undefined, { timeStyle: "short" })}` : ""}</>
+                        ? <>Attempt {q.attempts} failed{q.lastError ? ` — ${q.lastError}` : ""}{q.nextAttemptAt ? ` · next try ${fmtTime(q.nextAttemptAt)}` : ""}</>
                         : q.status === "running" ? "Uploading…" : "Waiting to upload"}
                     </div>
                   </div>
@@ -99,7 +100,7 @@ export function Activity() {
               {list.map((it) => (
                 <button key={it.id} onClick={() => games.some((g) => g.id === it.gameId) && openGame(it.gameId)}
                   className="flex w-full items-center gap-4 px-5 py-3 text-left text-sm hover:bg-white/[0.03]">
-                  <span className="w-14 shrink-0 text-xs tabular-nums text-muted">{new Date(it.createdAt).toLocaleTimeString(undefined, { timeStyle: "short" })}</span>
+                  <span className="w-14 shrink-0 text-xs tabular-nums text-muted">{fmtTime(it.createdAt)}</span>
                   <span className="min-w-0 flex-1 truncate">
                     <span className="font-medium">{it.gameName}</span>
                     <span className="text-muted"> · {it.tag ?? (it.kind === "auto" ? "auto backup" : it.kind === "safety" ? "safety backup" : "manual backup")}</span>

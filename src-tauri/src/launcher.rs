@@ -51,7 +51,8 @@ pub struct RunningGame {
     pub game_id: String,
     pub session_id: String,
     pub started_at: String,
-    pub started: Instant,
+    /// When playtime starts: at launch, or once a store-launched game's process appears.
+    pub started: Arc<Mutex<Instant>>,
     pub pid: Arc<Mutex<Option<u32>>>,
     pub stop: Arc<AtomicBool>,
 }
@@ -263,7 +264,7 @@ pub fn launch(app: &AppHandle, game_id: &str) -> AppResult<String> {
         game_id: game_id.to_string(),
         session_id: session_id.clone(),
         started_at: chrono::Utc::now().to_rfc3339(),
-        started: Instant::now(),
+        started: Arc::new(Mutex::new(Instant::now())),
         pid: Arc::new(Mutex::new(child.as_ref().map(Child::id))),
         stop: Arc::new(AtomicBool::new(false)),
     };
@@ -337,6 +338,7 @@ fn watch_process(exe: &Path, rg: &RunningGame) -> (Option<i32>, bool, bool) {
             (Some(p), _) => {
                 if pid.is_none() {
                     *rg.pid.lock().unwrap() = Some(p.pid().as_u32());
+                    *rg.started.lock().unwrap() = Instant::now();
                 }
                 pid = Some(p.pid());
                 if rg.stop.load(Ordering::Relaxed) {
@@ -352,14 +354,14 @@ fn watch_process(exe: &Path, rg: &RunningGame) -> (Option<i32>, bool, bool) {
 }
 
 fn finish(app: &AppHandle, rg: &RunningGame, name: &str, exit_code: Option<i32>, signalled: bool, tracked: bool, log_path: Option<String>) {
-    let duration = rg.started.elapsed();
+    let duration = rg.started.lock().unwrap().elapsed();
     let stopped = rg.stop.load(Ordering::Relaxed);
     let crashed = tracked && !stopped && (signalled || exit_code.is_some_and(|c| c != 0) || duration < CRASH_WINDOW);
     let secs = if tracked { duration.as_secs() as i64 } else { 0 };
 
     let state = app.state::<AppState>();
     if let Ok(conn) = state.db.lock() {
-        if let Err(e) = games::end_session(&conn, &rg.session_id, &rg.game_id, secs, exit_code, crashed) {
+        if let Err(e) = games::end_session(&conn, &rg.session_id, &rg.game_id, tracked.then_some(secs), exit_code, crashed) {
             log::error!("failed to close session: {e}");
         }
     }
@@ -429,6 +431,7 @@ pub struct BackupDone {
 
 /// Back up a game's saves after a session. Games without save locations are skipped.
 fn auto_backup(app: &AppHandle, game_id: &str, name: &str) -> Option<BackupDone> {
+    crate::autosaves::after_session(app, game_id);
     let state = app.state::<AppState>();
     let has_paths = state
         .db
@@ -555,7 +558,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("gc-log-{}.log", uuid::Uuid::new_v4()));
         let f = File::create(&tmp).unwrap();
         let child = spawn(&p, &f).unwrap();
-        let rg = RunningGame { game_id: "g".into(), session_id: "s".into(), started_at: String::new(), started: Instant::now(), pid: Arc::default(), stop: Arc::default() };
+        let rg = RunningGame { game_id: "g".into(), session_id: "s".into(), started_at: String::new(), started: Arc::new(Mutex::new(Instant::now())), pid: Arc::default(), stop: Arc::default() };
         let (code, sig, seen) = wait_child(child, &rg);
         assert_eq!((code, sig, seen), (Some(3), false, true));
         assert_eq!(log_tail(&tmp, 100).unwrap().trim(), "hi");

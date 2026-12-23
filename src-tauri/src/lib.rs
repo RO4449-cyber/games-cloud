@@ -1,3 +1,4 @@
+mod autosaves;
 mod backup;
 mod commands;
 mod cloud;
@@ -22,6 +23,7 @@ mod scanner;
 mod secrets;
 mod savepaths;
 mod settings;
+mod stats;
 mod storage;
 mod stores;
 mod state;
@@ -81,7 +83,10 @@ pub fn run() {
                         }
                         Err(e) => log::warn!("startup library scan failed: {e}"),
                     }
+                    autosaves::spawn(&handle, None);
                 });
+            } else if s.onboarding_complete {
+                autosaves::spawn(app.handle(), None);
             }
 
             // Started by the login item: stay in the tray/menu bar.
@@ -172,6 +177,9 @@ pub fn run() {
             commands::vault_generate,
             commands::vault_export,
             commands::vault_import,
+            commands::find_saves,
+            commands::play_history,
+            cloud_cmds::test_drive,
             commands::scan_libraries,
             commands::scan_ignored_count,
             commands::clear_scan_ignores,

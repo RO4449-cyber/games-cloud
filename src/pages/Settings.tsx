@@ -1,18 +1,21 @@
+import { confirmAction } from "../components/Confirm";
+import { fmtCount, fmtDate } from "../lib/format";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Bot, Cloud, CloudUpload, Copy, LogOut, Cpu, Eye, EyeOff, FileCheck, Palette, ScanSearch, FolderSearch, Gamepad2, HardDrive, KeyRound, Laptop, Link2, Loader2, Lock, MonitorSmartphone,
-  Power, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Wine,
+  Bot, Check, Cloud, CloudOff, Compass, CloudUpload, Copy, LogOut, Cpu, Eye, EyeOff, FileCheck, Palette, ScanSearch, FolderSearch, Gamepad2, HardDrive, KeyRound, Laptop, Link2, Loader2, Lock, MonitorSmartphone,
+  Layers, Power, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Wine,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BACKENDS, PathInput } from "../components/LaunchSettings";
 import { GoogleSignInButton, useGoogleStatus } from "../components/CloudDialogs";
 import { Modal } from "../components/Modal";
 import { SyncPairs } from "../components/SyncPairs";
-import { Button, Card, Input, Pill, Row, Segmented, Toggle } from "../components/ui";
+import { Button, Card, CommitInput, Input, Pill, Row, Segmented, Toggle } from "../components/ui";
 import { api } from "../lib/api";
 import { useApp } from "../lib/store";
-import type { Accent, AiProvider, Bottle, EnvScan, ManifestStatus, QueueItem, StorageInfo, VaultStatus, VerifyReport, SecretName, SecretStatus, StorageKind } from "../lib/types";
+import { THEMES } from "../lib/themes";
+import type { Accent, AiProvider, Bottle, EnvScan, ManifestStatus, QueueItem, StorageInfo, VaultStatus, VerifyReport, SecretName, SecretStatus, StorageKind, ThemeId } from "../lib/types";
 
 type Tab = "account" | "pairs" | "wine" | "backups" | "ai" | "ui";
 
@@ -27,13 +30,8 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
 
 export function SettingsPage() {
   // Other screens can deep-link a tab (e.g. a conflict → Sync Pairs).
-  const linked = useApp((x) => x.settingsTab);
-  const [tab, setTab] = useState<Tab>((linked as Tab) ?? "account");
-  useEffect(() => {
-    if (!linked) return;
-    setTab(linked as Tab);
-    useApp.setState({ settingsTab: null });
-  }, [linked]);
+  const tab = (useApp((x) => x.settingsTab) as Tab | null) ?? "account";
+  const setTab = useApp((x) => x.openSettings);
   const [secrets, setSecrets] = useState<SecretStatus>({});
   const refreshSecrets = () => api.secretStatus().then(setSecrets).catch(() => {});
   useEffect(() => { refreshSecrets(); }, []);
@@ -72,16 +70,14 @@ export function SettingsPage() {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, tour }: { title: string; children: ReactNode; tour?: string }) {
   return (
-    <section className="space-y-2">
+    <section data-tour={tour} className="space-y-2">
       <h2 className="px-1 text-[11px] font-medium uppercase tracking-wider text-faint">{title}</h2>
       <Card>{children}</Card>
     </section>
   );
 }
-
-const soon = (phase: number) => <Pill tone="info">Phase {phase}</Pill>;
 
 // ------------------------------------------------------------------ tabs
 
@@ -103,7 +99,7 @@ function AccountTab() {
     saveSettings((x) => ({ ...x, storage: { ...x.storage, kind, location: kind === x.storage.kind ? x.storage.location : null } }));
   };
   const signOut = async () => {
-    if (!confirm("Sign out of Google? Games Cloud's access is revoked and backups switch to this device's local folder. Snapshots already in Drive stay there.")) return;
+    if (!(await confirmAction({ title: "Sign out of Google?", body: "Games Cloud's access is revoked and backups switch to this device's local folder. Snapshots already in Drive stay there.", action: "Sign out", danger: true }))) return;
     try { setG(await api.googleSignOut()); await reloadSettings(); toast("Signed out — backups now stay on this device", "info"); } catch (e) { toast(String(e), "error"); }
   };
   return (
@@ -117,10 +113,17 @@ function AccountTab() {
             : <GoogleSignInButton size="sm" folderAccess={s.storage.kind === "drive_folder"} onDone={(st) => { setG(st); refreshG(); }} />}
         </Row>
         <Row icon={<Laptop size={17} />} title="Device name" desc="Shown in the Save Timeline, conflicts and Sync Pairs.">
-          <Input className="w-56" value={s.deviceName} onChange={(e) => saveSettings((x) => ({ ...x, deviceName: e.target.value }))} />
+          <CommitInput className="w-56" aria-label="Device name" value={s.deviceName} onCommit={(v) => v && saveSettings((x) => ({ ...x, deviceName: v }))} />
         </Row>
       </Section>
-      <Section title="Storage">
+      {signedIn && !drive && (
+        <div className="glaze flex items-center gap-4 rounded-xl bg-amber-400/10 px-5 py-4 text-sm ring-1 ring-amber-400/25">
+          <CloudOff size={17} className="shrink-0 text-amber-300" />
+          <span className="min-w-0 flex-1 text-amber-100">You're signed in, but backups still stay on this device.</span>
+          <Button size="sm" variant="primary" onClick={() => setKind("drive_app_data")}>Use Google Drive</Button>
+        </div>
+      )}
+      <Section title="Storage" tour="storage">
         <Row icon={<HardDrive size={17} />} title="Where snapshots live" desc={drive
           ? s.storage.kind === "drive_app_data" ? "Drive's hidden app folder (drive.appdata): invisible in your Drive, removed if you disconnect the app." : "A visible folder Games Cloud creates (drive.file: it can only see files it made)."
           : "A folder on this device or a mounted NAS share."}>
@@ -133,14 +136,15 @@ function AccountTab() {
         )}
         {s.storage.kind !== "drive_app_data" && (
           <Row title={s.storage.kind === "local" ? "Folder path" : "Drive folder name"} desc={s.storage.kind === "local" ? "Leave empty to use the app data folder." : "Created in My Drive if it doesn't exist."}>
-            <Input className="w-72" value={s.storage.location ?? ""} placeholder={s.storage.kind === "local" ? "/Volumes/NAS/GamesCloud" : "Games Cloud"}
-              onChange={(e) => saveSettings((x) => ({ ...x, storage: { ...x.storage, location: e.target.value || null } }))} />
+            <CommitInput className="w-72" value={s.storage.location ?? ""} placeholder={s.storage.kind === "local" ? "/Volumes/NAS/GamesCloud" : "Games Cloud"}
+              onCommit={(v) => saveSettings((x) => ({ ...x, storage: { ...x.storage, location: v || null } }))} />
           </Row>
         )}
         <Row icon={<RefreshCw size={17} />} title="Sync frequency" desc="Background sync interval. Saves are also backed up when a game exits.">
           <Segmented value={String(s.storage.syncIntervalMinutes)} onChange={(v) => saveSettings((x) => ({ ...x, storage: { ...x.storage, syncIntervalMinutes: Number(v) } }))}
             options={[{ value: "5", label: "5m" }, { value: "15", label: "15m" }, { value: "60", label: "1h" }, { value: "0", label: "On exit only" }]} />
         </Row>
+        {signedIn && <DriveTestRow />}
         {drive && (
           <Row icon={<CloudUpload size={17} />} title="Sync now"
             desc={queue.length ? <span className="text-amber-200/90">{queue.length} backup{queue.length === 1 ? "" : "s"} waiting in the offline queue — see Sync Activity</span> : "Upload queued backups and pull newer saves from your other devices."}>
@@ -156,12 +160,12 @@ function AccountTab() {
 }
 
 function AboutSection() {
-  const { info, saveSettings } = useApp();
+  const { info, saveSettings, sandbox } = useApp();
   return (
     <Section title="About">
       <Row icon={<Sparkles size={17} />} title={`Games Cloud ${info?.version ?? ""}`} desc={<span className="select-text break-all">Data: {info?.dataDir}</span>} />
       <Row icon={<RotateCcw size={17} />} title="Setup wizard" desc="Walk through first-run setup again. Your library is kept.">
-        <Button size="sm" onClick={() => saveSettings((x) => ({ ...x, onboardingComplete: false }))}>Run again</Button>
+        <Button size="sm" disabled={sandbox} onClick={() => saveSettings((x) => ({ ...x, onboardingComplete: false }))}>Run again</Button>
       </Row>
     </Section>
   );
@@ -210,7 +214,7 @@ function WineTab() {
               <div className="mt-0.5 truncate text-[11px] text-slate-500" title={b.runner ?? b.path}>{b.path}</div>
             </div>
             <select aria-label={`Default graphics backend for ${b.name}`} value={b.graphicsBackend ?? ""} onChange={(e) => setBackend(b.id, e.target.value)}
-              className="h-8 rounded-lg bg-black/30 px-2 text-xs ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-accent-400/60">
+              className="h-8 rounded-lg bg-white/[0.05] px-2 text-xs ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-accent-400/60">
               <option value="">Wine default</option>
               {BACKENDS.filter((x) => x.value).map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
             </select>
@@ -235,9 +239,39 @@ function WineTab() {
         </form>
       </Section>
       <Section title="Save path database">
+        <AutoSavesRow />
         <LudusaviRow />
       </Section>
     </>
+  );
+}
+
+function AutoSavesRow() {
+  const { settings: s, saveSettings, findSaves, findingSaves } = useApp();
+  if (!s) return null;
+  return (
+    <Row icon={<FolderSearch size={17} />} title="Find save locations automatically"
+      desc="Looks up games that have none, when they're added and after you play. Only adds folders that exist, and never changes ones you've edited. Downloads the list below from GitHub about once a week.">
+      <div className="flex items-center gap-3">
+        <Button size="sm" onClick={() => void findSaves()} disabled={findingSaves}>{findingSaves ? <Loader2 size={14} className="animate-spin" /> : <FolderSearch size={14} />}Find now</Button>
+        <Toggle label="Find save locations automatically" checked={s.library.autoFindSaves} onChange={(v) => saveSettings((x) => ({ ...x, library: { ...x.library, autoFindSaves: v } }))} />
+      </div>
+    </Row>
+  );
+}
+
+function DriveTestRow() {
+  const [state, setState] = useState<{ ok: boolean; text: string } | "busy" | null>(null);
+  const run = async () => {
+    setState("busy");
+    try { const r = await api.testDrive(); setState({ ok: true, text: `Working. A test file made the round trip in ${(r.millis / 1000).toFixed(1)}s and was deleted.` }); }
+    catch (e) { setState({ ok: false, text: String(e) }); }
+  };
+  return (
+    <Row icon={<FileCheck size={17} />} title="Test Google Drive"
+      desc={state && state !== "busy" ? <span role="status" className={state.ok ? "text-emerald-300" : "text-rose-300"}>{state.text}</span> : "Uploads a tiny file, reads it back, compares it and deletes it."}>
+      <Button size="sm" onClick={run} disabled={state === "busy"}>{state === "busy" && <Loader2 size={13} className="animate-spin" />}{state === "busy" ? "Testing…" : "Test"}</Button>
+    </Row>
   );
 }
 
@@ -248,12 +282,12 @@ function LudusaviRow() {
   useEffect(() => { api.ludusaviStatus().then(setSt).catch(() => {}); }, []);
   const update = async () => {
     setBusy(true);
-    try { const n = await api.ludusaviUpdate(); setSt(n); toast(`Ludusavi manifest ready · ${n.gameCount.toLocaleString()} games`, "good"); }
+    try { const n = await api.ludusaviUpdate(); setSt(n); toast(`Ludusavi manifest ready · ${fmtCount(n.gameCount)} games`, "good"); }
     catch (e) { toast(String(e), "error"); } finally { setBusy(false); }
   };
   return (
     <Row icon={<Cpu size={17} />} title="Ludusavi manifest"
-      desc={st?.downloadedAt ? `${st.gameCount.toLocaleString()} games · updated ${new Date(st.downloadedAt).toLocaleDateString()}` : "Open-source database of save locations for thousands of games. Download it to auto-detect saves."}>
+      desc={st?.downloadedAt ? `${fmtCount(st.gameCount)} games · updated ${fmtDate(st.downloadedAt)}` : "Open-source database of save locations for thousands of games. Download it to auto-detect saves."}>
       <Button size="sm" onClick={update} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{st?.downloadedAt ? "Update" : "Download"}</Button>
     </Row>
   );
@@ -285,7 +319,7 @@ export function ScanResults({ scan }: { scan: EnvScan }) {
 }
 
 function BackupsTab() {
-  const { settings: s, saveSettings, toast } = useApp();
+  const { settings: s, saveSettings, toast, openDoctor } = useApp();
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [storageErr, setStorageErr] = useState<string | null>(null);
@@ -303,7 +337,7 @@ function BackupsTab() {
   if (!s) return null;
 
   const generate = async (replace: boolean) => {
-    if (replace && !confirm("Replace the Vault Key? Snapshots encrypted with the current key can no longer be restored unless you keep a copy of it.")) return;
+    if (replace && !(await confirmAction({ title: "Replace the Vault Key?", body: "Snapshots encrypted with the current key can no longer be restored unless you keep a copy of it.", action: "Replace key", danger: true }))) return;
     try { setKeyText({ text: await api.vaultGenerate(replace), fresh: true }); refresh(); } catch (e) { toast(String(e), "error"); }
   };
   const setEncryption = async (on: boolean) => {
@@ -313,8 +347,10 @@ function BackupsTab() {
     saveSettings((x) => ({ ...x, backup: { ...x.backup, encryptionEnabled: on } }));
   };
   const doImport = async () => {
+    const replace = !!vault?.hasKey;
+    if (replace && !(await confirmAction({ title: "Replace the existing Vault Key?", body: "Snapshots encrypted with the current key can no longer be restored unless you keep a copy of it.", action: "Replace key", danger: true }))) return;
     try {
-      const st = await api.vaultImport(importText, !!vault?.hasKey && confirm("Replace the existing Vault Key with this one?"));
+      const st = await api.vaultImport(importText, replace);
       setVault(st); setImporting(false); setImportText(""); toast(`Vault Key imported (${st.fingerprint})`, "good");
     } catch (e) { toast(String(e), "error"); }
   };
@@ -342,7 +378,7 @@ function BackupsTab() {
             options={[{ value: "5", label: "5" }, { value: "10", label: "10" }, { value: "20", label: "20" }, { value: "50", label: "50" }]} />
         </Row>
       </Section>
-      <Section title="Encryption">
+      <Section title="Encryption" tour="encryption">
         <Row icon={<Lock size={17} />} title="Client-side encryption" desc="AES-256-GCM before snapshots leave this app. Applies to new snapshots.">
           <Toggle checked={s.backup.encryptionEnabled} onChange={setEncryption} label="Client-side encryption" />
         </Row>
@@ -356,8 +392,8 @@ function BackupsTab() {
         </Row>
       </Section>
       <Section title="Support">
-        <Row title="Export support bundle" desc="Logs and redacted settings as a ZIP.">
-          <div className="flex items-center gap-2">{soon(5)}<Button size="sm" disabled>Export</Button></div>
+        <Row title="Export support bundle" desc="A redacted ZIP of logs and system details for one crash. Open the crash, then choose Support Bundle.">
+          <Button size="sm" onClick={() => openDoctor(null)}>Open Crash Doctor</Button>
         </Row>
       </Section>
 
@@ -453,7 +489,7 @@ function AiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
                 {models.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             ) : (
-              <Input className="w-64" placeholder={AI_DEFAULT_MODEL[s.ai.provider] || "e.g. llama3.1"} value={s.ai.model ?? ""} onChange={(e) => saveSettings((x) => ({ ...x, ai: { ...x.ai, model: e.target.value.trim() || null } }))} />
+              <CommitInput className="w-64" placeholder={AI_DEFAULT_MODEL[s.ai.provider] || "e.g. llama3.1"} value={s.ai.model ?? ""} onCommit={(v) => saveSettings((x) => ({ ...x, ai: { ...x.ai, model: v || null } }))} />
             )}
           </Row>
         )}
@@ -472,7 +508,8 @@ function AiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
 
 const AI_DEFAULT_MODEL: Record<AiProvider, string> = { none: "", openai: "gpt-5", anthropic: "claude-opus-5-5", gemini: "gemini-2.5-flash", ollama: "" };
 
-const ACCENTS: { value: Accent; label: string; color: string }[] = [
+const ACCENTS: { value: Accent; label: string; color: string | null }[] = [
+  { value: "auto", label: "Match theme", color: null },
   { value: "cobalt", label: "Cobalt", color: "#3b82f6" },
   { value: "indigo", label: "Indigo", color: "#6366f1" },
   { value: "emerald", label: "Emerald", color: "#10b981" },
@@ -480,7 +517,7 @@ const ACCENTS: { value: Accent; label: string; color: string }[] = [
   { value: "rose", label: "Rose", color: "#f43f5e" },
 ];
 
-function AccentPicker({ value, onChange }: { value: Accent; onChange: (v: Accent) => void }) {
+function AccentPicker({ theme, value, onChange }: { theme: ThemeId; value: Accent; onChange: (v: Accent) => void }) {
   return (
     <div className="flex items-center gap-2" role="radiogroup" aria-label="Accent color">
       {ACCENTS.map((a) => (
@@ -497,9 +534,44 @@ function AccentPicker({ value, onChange }: { value: Accent; onChange: (v: Accent
           {value === a.value && (
             <motion.span layoutId="accent-ring" className="absolute -inset-[3px] rounded-full ring-[1.5px] ring-slate-300/70" transition={{ type: "spring", stiffness: 500, damping: 32 }} />
           )}
-          <span className="size-6 rounded-full ring-1 ring-inset ring-white/15" style={{ background: a.color }} />
+          {a.color ? <span className="size-6 rounded-full ring-1 ring-inset ring-white/15" style={{ background: a.color }} />
+            : <span data-theme={theme} className="grid size-6 place-items-center rounded-full bg-accent-500 text-on-accent ring-1 ring-inset ring-white/15"><Palette size={12} /></span>}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Each preview is a tiny app window carrying its own data-theme, so it always shows the theme's real colors. */
+function ThemePicker({ value, onChange }: { value: ThemeId; onChange: (v: ThemeId) => void }) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-3 p-5" role="radiogroup" aria-label="Theme">
+      {THEMES.map((t) => {
+        const on = value === t.id;
+        return (
+          <button key={t.id} type="button" role="radio" aria-checked={on} aria-label={t.label} onClick={() => onChange(t.id)}
+            className={clsx("group rounded-xl p-1.5 text-left ring-1 transition-[box-shadow,transform,background-color] active:scale-[0.98]", on ? "bg-accent-500/[0.08] ring-2 ring-accent-500" : "ring-line hover:ring-line-strong")}>
+            <span data-theme={t.id} aria-hidden className="flex h-[72px] overflow-hidden rounded-lg bg-base ring-1 ring-line-strong">
+              <span className="flex w-8 flex-col gap-1 border-r border-line bg-surface p-1.5">
+                <span className="h-1 rounded-full bg-accent-500" /><span className="h-1 rounded-full bg-faint/50" /><span className="h-1 rounded-full bg-faint/50" />
+              </span>
+              <span className="flex flex-1 flex-col justify-end gap-1.5 p-2">
+                <span className="flex flex-1 flex-col justify-center gap-1 rounded-md bg-surface-2 px-2 ring-1 ring-line">
+                  <span className="h-1 w-3/4 rounded-full bg-fg/80" /><span className="h-1 w-1/2 rounded-full bg-muted/70" />
+                </span>
+                <span className="h-3 w-9 rounded bg-accent-500" />
+              </span>
+            </span>
+            <span className="flex items-center gap-1 px-1 pb-0.5 pt-2">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium text-fg">{t.label}</span>
+                <span className="block truncate text-[11px] text-faint">{t.desc}</span>
+              </span>
+              {on && <Check size={14} className="shrink-0 text-accent-400" />}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -517,11 +589,11 @@ function IgnoredGamesRow() {
 }
 
 function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => void }) {
-  const { settings: s, saveSettings } = useApp();
+  const { settings: s, saveSettings, startTutorial, sandbox } = useApp();
   if (!s) return null;
   return (
     <>
-      <Section title="Background">
+      <Section title="Background" tour="background">
         <Row icon={<MonitorSmartphone size={17} />} title="Run in background" desc="Closing the window keeps Games Cloud in the tray / menu bar to sync saves when games exit.">
           <Toggle checked={s.ui.runInBackground} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, runInBackground: v } }))} />
         </Row>
@@ -529,11 +601,20 @@ function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
           <Toggle checked={s.ui.launchAtLogin} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, launchAtLogin: v } }))} />
         </Row>
       </Section>
-      <Section title="Appearance">
-        <Row icon={<Palette size={17} />} title="Accent color" desc="Highlights, glows and buttons across the app.">
-          <AccentPicker value={s.ui.accent} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, accent: v } }))} />
+      <Section title="Theme" tour="themes">
+        <ThemePicker value={s.ui.theme} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, theme: v } }))} />
+        <Row icon={<Palette size={17} />} title="Accent color" desc="Follow the theme, or pick one accent to use on top of every theme.">
+          <AccentPicker theme={s.ui.theme} value={s.ui.accent} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, accent: v } }))} />
         </Row>
-        <Row title="Reduce motion" desc="Tone down animations.">
+      </Section>
+      <Section title="Effects & tutorial">
+        <Row icon={<Layers size={17} />} title="Glass effects" desc="Translucent panels with light reflections. Turn off for solid panels, which are easier to read and lighter on older Macs.">
+          <Toggle label="Glass effects" checked={s.ui.glass !== false} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, glass: v } }))} />
+        </Row>
+        <Row icon={<Compass size={17} />} title="Tutorial" desc="A guided tour with three demo games. Your library, saves and settings aren't touched.">
+          <Button size="sm" onClick={startTutorial}>{sandbox ? "Restart tour" : "Start tutorial"}</Button>
+        </Row>
+        <Row icon={<Sparkles size={17} />} title="Reduce motion" desc="Tone down animations.">
           <Toggle checked={s.ui.reduceMotion} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, reduceMotion: v } }))} />
         </Row>
       </Section>
@@ -547,7 +628,7 @@ function UiTab({ secrets, onSecret }: { secrets: SecretStatus; onSecret: () => v
         </Row>
       </Section>
       <Section title="Controller">
-        <Row icon={<Gamepad2 size={17} />} title="Gamepad navigation" desc="D-pad or left stick moves, A selects, B goes back, LB / RB switch sections. Works across the library and dialogs.">
+        <Row icon={<Gamepad2 size={17} />} title="Gamepad navigation" desc="D-pad or left stick moves, A selects, B goes back, LB / RB switch sections. Start opens Big Picture.">
           <Toggle checked={s.ui.gamepadNavigation} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, gamepadNavigation: v } }))} />
         </Row>
       </Section>

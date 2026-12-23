@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, Loader2, RotateCcw, X } from "lucide-react";
+import { AlertCircle, Cloud, Loader2, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useApp } from "../lib/store";
@@ -43,7 +43,7 @@ export function SignInSheet() {
       // (inside the wizard the storage location isn't chosen yet).
       const cfg = useApp.getState().settings;
       const driveStorage = !!cfg && cfg.storage.kind !== "local";
-      setLocalOnly(!driveStorage);
+      setLocalOnly(!driveStorage && !!cfg?.onboardingComplete);
       if (live() && cfg?.onboardingComplete && driveStorage) {
         setPhase("syncing");
         await Promise.all([useApp.getState().syncNow(), pause(700)]);
@@ -51,7 +51,9 @@ export function SignInSheet() {
       if (!live()) return;
       setPhase("done");
       req.onDone?.(st);
-      await pause(driveStorage ? 650 : 2200);
+      // Still saving locally: leave the sheet up, it offers to switch to Drive.
+      if (!driveStorage && cfg?.onboardingComplete) return;
+      await pause(650);
       if (live()) close();
     } catch (e) {
       if (!live()) return;
@@ -76,6 +78,9 @@ export function SignInSheet() {
     }
   }, [req, start]);
 
+  // Unmounting (leaving the tutorial) ends the flow, including its timed steps.
+  useEffect(() => () => { run.current++; }, []);
+
   const cancel = () => {
     run.current++;
     if (phase === "waiting") void api.googleCancelSignIn().catch(() => {});
@@ -94,7 +99,7 @@ export function SignInSheet() {
                 {phase === "waiting" && "Finish in the browser window that just opened. Games Cloud picks it up automatically."}
                 {phase === "connected" && (status?.email ? <>Signed in as <span className="text-fg">{status.email}</span></> : "Your Google account is linked.")}
                 {phase === "syncing" && "Fetching the list of saves already in your Drive."}
-                {phase === "done" && (localOnly ? "Choose Google Drive under Settings → Account & Cloud to start syncing saves." : "Your saves will sync after each session.")}
+                {phase === "done" && (localOnly ? "Backups still stay on this device. Store them in your Drive to have them on every computer." : "Your saves will sync after each session.")}
                 {phase === "error" && error}
               </p>
             </motion.div>
@@ -102,6 +107,17 @@ export function SignInSheet() {
         </div>
         <div className="mt-5 flex h-9 items-center gap-2">
           {phase === "waiting" && <Button size="sm" variant="ghost" onClick={cancel}><X size={13} />Cancel</Button>}
+          {phase === "done" && localOnly && (
+            <>
+              <Button size="sm" variant="ghost" onClick={close}>Not now</Button>
+              <Button size="sm" variant="primary" onClick={async () => {
+                const { saveSettings } = useApp.getState();
+                await saveSettings((s) => ({ ...s, storage: { ...s.storage, kind: "drive_app_data", location: null } }));
+                close();
+                if (useApp.getState().settings?.storage.kind === "drive_app_data") void useApp.getState().syncNow();
+              }}><Cloud size={13} />Use Google Drive</Button>
+            </>
+          )}
           {phase === "error" && (
             <>
               <Button size="sm" variant="ghost" onClick={cancel}>Close</Button>

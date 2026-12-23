@@ -206,6 +206,11 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE games ADD COLUMN cloud_base_hash TEXT;
     ALTER TABLE games ADD COLUMN cloud_conflict TEXT;
     "#,
+    // v6 — automatic save detection leaves games alone once the user has changed their locations
+    r#"
+    ALTER TABLE games ADD COLUMN saves_managed INTEGER NOT NULL DEFAULT 0;
+    UPDATE games SET saves_managed = 1 WHERE id IN (SELECT game_id FROM game_paths);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

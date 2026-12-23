@@ -298,13 +298,23 @@ fn esc(p: &Path) -> String {
     glob::Pattern::escape(&p.to_string_lossy().replace('\\', "/"))
 }
 
+/// Ludusavi's `<root>`: the store's own folder. For Steam that is above `steamapps/common`.
+fn store_root(base: &Path) -> Option<&Path> {
+    let parent = base.parent()?;
+    let named = |p: &Path, n: &str| p.file_name().is_some_and(|f| f.eq_ignore_ascii_case(n));
+    match parent.parent() {
+        Some(apps) if named(parent, "common") && named(apps, "steamapps") => apps.parent(),
+        _ => Some(parent),
+    }
+}
+
 /// Substitute placeholders. None if the template needs something we don't know.
 fn substitute(template: &str, ctx: &Context, game_folder: Option<&str>) -> Option<String> {
     let mut s = template.to_string();
     let base = ctx.base.as_ref();
     let pairs: [(&str, Option<String>); 17] = [
         ("<base>", base.map(|b| esc(b))),
-        ("<root>", base.and_then(|b| b.parent()).map(esc)),
+        ("<root>", base.and_then(|b| store_root(b)).map(esc)),
         ("<game>", base.and_then(|b| b.file_name()).map(|n| glob::Pattern::escape(&n.to_string_lossy())).or_else(|| game_folder.map(glob::Pattern::escape))),
         ("<home>", Some(esc(&ctx.home))),
         ("<storeUserId>", Some("*".into())),
@@ -408,6 +418,12 @@ NoFiles:
         assert_eq!(find(&m, "x", Some("413150")).unwrap().0, "Stardew Valley");
         assert_eq!(find(&m, "stardew valley", None).unwrap().0, "Stardew Valley");
         assert!(find(&m, "Hades", None).is_none());
+    }
+
+    #[test]
+    fn root_is_the_store_folder() {
+        assert_eq!(store_root(Path::new("/x/Steam/steamapps/common/Hades")), Some(Path::new("/x/Steam")));
+        assert_eq!(store_root(Path::new("/x/GOG Games/Hades")), Some(Path::new("/x/GOG Games")));
     }
 
     #[test]

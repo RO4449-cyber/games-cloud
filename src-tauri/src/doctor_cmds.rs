@@ -160,13 +160,10 @@ fn gather(state: &AppState, session_id: &str) -> AppResult<CrashContext> {
 /// Account names, home paths and every secret the app holds in the keychain.
 fn redactor() -> Redactor {
     let mut known = vec![];
-    for name in secrets::ALLOWED {
-        if let Ok(Some(v)) = secrets::get(name) {
-            if let Ok(j) = serde_json::from_str::<serde_json::Value>(&v) {
-                if let Some(t) = j.get("access_token").and_then(|t| t.as_str()) {
-                    known.push(t.to_string());
-                }
-            }
+    known.extend(crate::oauth::cached_access().map(|t| t.token));
+    // An access token left in the keychain by an older version expired long ago.
+    for name in secrets::ALLOWED.iter().filter(|n| **n != "google_access_token") {
+        if let (true, Ok(Some(v))) = (secrets::has(name), secrets::get(name)) {
             known.push(v);
         }
     }

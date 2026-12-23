@@ -71,6 +71,8 @@ pub fn set_kind(conn: &Connection, id: &str, kind: &str) -> AppResult<()> {
 }
 
 pub fn remove(conn: &Connection, id: &str) -> AppResult<()> {
+    // The user's choice: automatic detection must not add it back.
+    conn.execute("UPDATE games SET saves_managed = 1 WHERE id = (SELECT game_id FROM game_paths WHERE id = ?1)", [id])?;
     conn.execute("DELETE FROM game_paths WHERE id = ?1", [id])?;
     Ok(())
 }
