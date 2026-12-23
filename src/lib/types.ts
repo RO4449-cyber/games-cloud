@@ -20,7 +20,7 @@ export interface Settings {
   storage: { kind: StorageKind; location: string | null; syncIntervalMinutes: number };
   ai: { provider: AiProvider; model: string | null; ollamaUrl: string; redactSecrets: boolean };
   backup: { encryptionEnabled: boolean; keepLast: number; verifySha256: boolean };
-  ui: { runInBackground: boolean; launchAtLogin: boolean; gamepadNavigation: boolean; reduceMotion: boolean; theme: ThemeId; accent: Accent; glass: boolean };
+  ui: { runInBackground: boolean; launchAtLogin: boolean; gamepadNavigation: boolean; reduceMotion: boolean; theme: ThemeId; accent: Accent; checkUpdates: boolean; glass: boolean };
   wine: { extraPrefixPaths: string[]; defaultBottleId: string | null };
   library: { autoScanOnStartup: boolean; autoFindSaves: boolean; sort: LibrarySort };
 }
@@ -256,3 +256,13 @@ export interface BundlePreview { entries: { name: string; source: string; bytes:
 export interface SessionSummary {
   gameId: string; gameName: string; durationSeconds: number; backup: BackupOutcome | null; backupError: string | null; pairedDevices: string[];
 }
+
+// Collections, tags, screenshots and save branches
+export interface Collection { id: string; name: string; gameIds: string[] }
+/** `tags` maps a game id to its tags, alphabetical. */
+export interface Organized { collections: Collection[]; tags: Record<string, string[]> }
+export interface Screenshot { id: string; gameId: string; path: string; takenAt: string }
+export interface Gallery { added: number; shots: Screenshot[] }
+/** A named playthrough. The active one is what's in the save folder now. */
+export interface Branch { id: string; gameId: string; name: string; active: boolean; updatedAt: string; snapshotId: string | null }
+export interface Copied { path: string; files: number }

@@ -8,6 +8,8 @@ import { ArtworkPicker } from "../components/ArtworkPicker";
 import { Art, fallbackBackground } from "../components/Artwork";
 import { PlatformBadge, SyncBadge } from "../components/SyncBadge";
 import { LaunchSettings } from "../components/LaunchSettings";
+import { NotesPanel } from "../components/NotesPanel";
+import { Organize } from "../components/Organize";
 import { Modal } from "../components/Modal";
 import { SavesPanel } from "../components/SavesPanel";
 import { Button, Card, Pill, Segmented } from "../components/ui";
@@ -59,7 +61,7 @@ export function GameDetail() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" aria-label={game.favorite ? "Unfavorite" : "Favorite"} onClick={() => toggleFavorite(game.id)} className={clsx(game.favorite && "text-amber-300")}>
+            <Button variant="ghost" aria-label={game.favorite ? "Unfavorite" : "Favorite"} onClick={() => toggleFavorite(game.id)} className={clsx(game.favorite && "!text-amber-300")}>
               <Star size={17} fill={game.favorite ? "currentColor" : "none"} />
             </Button>
             <Button variant="secondary" onClick={() => setArt(true)}><Image size={15} />Artwork</Button>
@@ -82,10 +84,14 @@ export function GameDetail() {
           <Stat label="Last backup" value={timeAgo(game.lastBackupAt)} sub={game.lastBackupAt ? undefined : "Add save locations in Saves & Timeline"} />
         </div>
 
-        <Segmented value={tab} onChange={setTab} options={[{ value: "overview", label: "Sessions" }, { value: "saves", label: "Saves & Timeline" }, { value: "launch", label: "Launch settings" }]} />
+        <Organize game={game} />
+
+        <Segmented value={tab} onChange={setTab} options={[{ value: "overview", label: "Sessions" }, { value: "saves", label: "Saves & Timeline" }, { value: "notes", label: "Notes & Screenshots" }, { value: "launch", label: "Launch settings" }]} />
 
         {tab === "saves" ? (
           <SavesPanel game={game} />
+        ) : tab === "notes" ? (
+          <NotesPanel game={game} />
         ) : tab === "overview" ? (
           <Card>
             {sessions.length === 0 && <div className="px-5 py-8 text-center text-sm text-muted">No sessions yet. Hit Play — playtime and crashes are tracked automatically.</div>}

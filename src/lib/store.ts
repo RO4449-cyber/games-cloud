@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { api, enterSandboxWorld, leaveSandboxWorld, on } from "./api";
 import { LS } from "./mock";
 import { demoData, demoSettings, demoSignIn } from "./sandbox";
-import type { ScanReport, AppInfo, AutoReport, Game, GameExited, GameUpdate, GoogleStatus, NewGame, RunningInfo, SessionSummary, Settings, SyncReport } from "./types";
+import type { ScanReport, AppInfo, AutoReport, Game, GameExited, GameUpdate, GoogleStatus, NewGame, RunningInfo, SessionSummary, Settings, SyncReport, Organized } from "./types";
 
 export type View = "library" | "favorites" | "recent" | "activity" | "doctor" | "stats" | "settings" | "game";
 
@@ -43,6 +43,13 @@ interface AppStore {
   dismissCrash: () => void;
   /** Quick search (⌘K). */
   palette: boolean;
+  /** Collections and tags. */
+  organized: Organized;
+  /** Run a change to collections or tags and keep the result. False (with a toast) if it was refused. */
+  organize: (change: () => Promise<Organized>) => Promise<boolean>;
+  /** Collection the Library is showing; null for all games. */
+  collectionId: string | null;
+  openCollection: (id: string | null) => void;
   setPalette: (open: boolean) => void;
   /** Full-screen, controller-first view. */
   bigPicture: boolean;
@@ -95,7 +102,7 @@ interface AppStore {
   demoSignIn: () => void;
 }
 
-export type GameTab = "overview" | "saves" | "launch";
+export type GameTab = "overview" | "saves" | "notes" | "launch";
 type Data = { [K in keyof AppStore as AppStore[K] extends (...args: never[]) => unknown ? never : K]: AppStore[K] };
 
 /** The real app's UI state while the tutorial runs, and the tutorial's own storage. */
@@ -138,8 +145,8 @@ export const useApp = create<AppStore>((set, get) => ({
 
   init: async () => {
     try {
-      const [info, settings, games, running] = await Promise.all([api.appInfo(), api.getSettings(), api.listGames(), api.runningGames()]);
-      set({ info, settings, games, running: Object.fromEntries(running.map((r) => [r.gameId, r])), ready: true });
+      const [info, settings, games, running, organized] = await Promise.all([api.appInfo(), api.getSettings(), api.listGames(), api.runningGames(), api.organized()]);
+      set({ info, settings, games, organized, running: Object.fromEntries(running.map((r) => [r.gameId, r])), ready: true });
     } catch (e) {
       set({ error: String(e), ready: true });
     }
@@ -246,6 +253,20 @@ export const useApp = create<AppStore>((set, get) => ({
       get().toast(String(e), "error");
     }
   },
+  organized: { collections: [], tags: {} },
+  organize: async (change) => {
+    try {
+      set({ organized: await change() });
+      return true;
+    } catch (e) {
+      get().toast(String(e), "error");
+      // Part of a longer change may have gone through.
+      set({ organized: await api.organized().catch(() => get().organized) });
+      return false;
+    }
+  },
+  collectionId: null,
+  openCollection: (collectionId) => set({ collectionId, view: "library", settingsTab: null }),
   palette: false,
   setPalette: (palette) => set({ palette }),
   dismissCrash: () => set({ crash: null }),
@@ -367,6 +388,7 @@ export const useApp = create<AppStore>((set, get) => ({
     set({
       sandbox: true, world: cur.world + 1, tourSpot: 0, tutorialOffer: false,
       settings: demoSettings(suspended.settings!), games: JSON.parse(demo.getItem(LS.games)!) as Game[], running: {},
+      organized: JSON.parse(demo.getItem(LS.organized)!) as Organized, collectionId: null,
       view: "library", prevView: "library", gameId: null, gameTab: "overview", settingsTab: null, search: "", crash: null, toasts: [],
       backingUp: {}, backingUpAll: false, scanning: false, syncing: false, palette: false, bigPicture: false, findingSaves: false, signIn: null, doctorSessionId: null, attentionGameId: null,
     });

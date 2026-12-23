@@ -617,9 +617,15 @@ fn prune(ctx: &Ctx, game_id: &str) -> AppResult<usize> {
     let all = list_snapshots(&*ctx.conn()?, game_id)?;
     let (safety, regular): (Vec<_>, Vec<_>) = all.into_iter().partition(|s| s.kind == "safety");
     // Tagged snapshots are the user's bookmarks: never pruned automatically.
+    // Neither are playthroughs that are put aside, even if their name was cleared.
+    let playthroughs: HashSet<String> = ctx
+        .conn()?
+        .prepare("SELECT snapshot_id FROM save_branches WHERE game_id = ?1 AND snapshot_id IS NOT NULL")?
+        .query_map([game_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
     let doomed: Vec<_> = regular
         .into_iter()
-        .filter(|s| s.tag.is_none())
+        .filter(|s| s.tag.is_none() && !playthroughs.contains(&s.id))
         .skip(keep_regular)
         .chain(safety.into_iter().skip(SAFETY_KEEP))
         .collect();
@@ -630,6 +636,13 @@ fn prune(ctx: &Ctx, game_id: &str) -> AppResult<usize> {
 }
 
 pub fn delete_snapshot(ctx: &Ctx, id: &str) -> AppResult<()> {
+    let holds: Option<String> = ctx
+        .conn()?
+        .query_row("SELECT name FROM save_branches WHERE snapshot_id = ?1 AND active = 0 LIMIT 1", [id], |r| r.get(0))
+        .optional()?;
+    if let Some(name) = holds {
+        return Err(AppError::Msg(format!("This backup holds your playthrough “{name}”. Delete the playthrough first")));
+    }
     let l = loc(&*ctx.conn()?, id)?;
     // Another device's snapshot belongs to that device: only forget it here.
     if !l.foreign {
@@ -890,6 +903,49 @@ pub fn export_snapshot(ctx: &Ctx, snap_id: &str, dest: &Path) -> AppResult<usize
     write_zip(dest, &meta, |f| x.join("p").join(&f.path_id).join(&f.rel))
 }
 
+/// Where "Copy to folder" puts a snapshot by default: `<base>/Games Cloud/<game> <local time>`.
+pub fn default_copy_dir(ctx: &Ctx, snap_id: &str, base: &Path) -> AppResult<PathBuf> {
+    let conn = ctx.conn()?;
+    let s = get_snapshot(&conn, snap_id)?;
+    let name = crate::games::get(&conn, &s.game_id)?.name;
+    let clean: String = name.chars().map(|c| if c.is_alphanumeric() || " _-".contains(c) { c } else { ' ' }).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let when = chrono::DateTime::parse_from_rfc3339(&s.created_at).map(|d| d.with_timezone(&chrono::Local).format(" %Y-%m-%d %H-%M").to_string()).unwrap_or_default();
+    Ok(base.join("Games Cloud").join(format!("{}{when}", if clean.is_empty() { "Save" } else { &clean })))
+}
+
+/// Download, verify and unpack a snapshot into a new folder. The live saves are never
+/// touched, and an existing folder is never written into. Returns the folder and file count.
+pub fn copy_to_folder(ctx: &Ctx, snap_id: &str, dest: &Path) -> AppResult<(PathBuf, usize)> {
+    let stage = ctx.staging()?;
+    let x = stage.path().join("x");
+    let meta = fetch_and_extract(ctx, snap_id, stage.path(), &x)?;
+    let base = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Save".into());
+    fs::create_dir_all(dest.parent().unwrap_or(dest))?;
+    let mut out = dest.to_path_buf();
+    let mut n = 1;
+    // create_dir (not _all) fails on an existing folder, so this can't race or overwrite.
+    while let Err(e) = fs::create_dir(&out) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists || n > 999 {
+            return Err(e.into());
+        }
+        n += 1;
+        out = dest.with_file_name(format!("{base} ({n})"));
+    }
+    let mut used = HashSet::new();
+    for r in &meta.roots {
+        // The real folder's name, so it can be dropped back in place by hand.
+        let plain = zip_label(r);
+        let plain = plain[..plain.rfind('-').unwrap_or(plain.len())].to_string();
+        let name = if used.insert(plain.to_lowercase()) { plain } else { zip_label(r) };
+        for f in meta.files.iter().filter(|f| f.path_id == r.path_id) {
+            let to = if r.is_file { out.join(&name) } else { out.join(&name).join(&f.rel) };
+            copy_atomic(&x.join("p").join(&f.path_id).join(&f.rel), &to)?;
+        }
+    }
+    Ok((out, meta.files.len()))
+}
+
 /// Import a ZIP into the game's save locations. ZIPs exported by Games Cloud are
 /// mapped root-by-root; any other ZIP is unpacked into `target` (or the first
 /// save folder). A safety backup is taken first.
@@ -969,20 +1025,36 @@ pub fn import_zip(ctx: &Ctx, game_id: &str, zip_path: &Path, target: Option<&Pat
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::storage::LocalProvider;
 
-    struct Env {
+    pub(crate) struct Env {
         _dir: tempfile::TempDir,
-        root: PathBuf,
-        db: Mutex<Connection>,
-        game_id: String,
-        save: PathBuf,
-        config: PathBuf,
+        pub root: PathBuf,
+        pub db: Mutex<Connection>,
+        pub game_id: String,
+        pub save: PathBuf,
+        pub config: PathBuf,
     }
 
-    fn env() -> Env {
+    #[test]
+    fn copy_to_folder_leaves_live_saves_alone() {
+        let e = env();
+        let c = ctx(&e);
+        let s = created(backup(&c, req(&e, "manual")).unwrap());
+        fs::write(e.save.join("Farm_1/Farm_1"), b"newer").unwrap();
+        let dest = default_copy_dir(&c, &s.id, &e.root.join("dl")).unwrap();
+        assert!(dest.file_name().unwrap().to_string_lossy().starts_with("Stardew 20"));
+        let (a, n) = copy_to_folder(&c, &s.id, &dest).unwrap();
+        let (b, _) = copy_to_folder(&c, &s.id, &dest).unwrap();
+        assert_eq!((n, a != b), (3, true));
+        assert_eq!(fs::read(a.join("Saves/Farm_1/Farm_1")).unwrap(), b"farm data v1");
+        assert_eq!(fs::read(a.join("startup_preferences")).unwrap(), b"fullscreen=1");
+        assert_eq!(fs::read(e.save.join("Farm_1/Farm_1")).unwrap(), b"newer");
+    }
+
+    pub(crate) fn env() -> Env {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
         let mut conn = Connection::open_in_memory().unwrap();
@@ -1000,7 +1072,7 @@ mod tests {
         Env { _dir: dir, db: Mutex::new(conn), game_id: g.id, save, config, root }
     }
 
-    fn ctx(e: &Env) -> Ctx<'_> {
+    pub(crate) fn ctx(e: &Env) -> Ctx<'_> {
         let mut s = Settings::default();
         s.backup.keep_last = 3;
         Ctx::new(&e.db, &e.root, s, Box::new(LocalProvider::new(e.root.join("vault")).unwrap()))

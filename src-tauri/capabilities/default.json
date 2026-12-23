@@ -17,6 +17,8 @@
     "autostart:allow-is-enabled",
     "dialog:allow-open",
     "opener:allow-reveal-item-in-dir",
-    "dialog:allow-save"
+    "dialog:allow-save",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

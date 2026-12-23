@@ -18,6 +18,7 @@ import { Stats } from "./pages/Stats";
 import { setFullscreen } from "./lib/api";
 import { useGamepad } from "./lib/gamepad";
 import { useApp } from "./lib/store";
+import { useUpdates } from "./lib/updates";
 import { applyTheme } from "./lib/themes";
 import { BANNER_H, Tour, TutorialBanner, TutorialOffer } from "./tour/Tour";
 import { SetupWizard } from "./wizard/SetupWizard";
@@ -35,6 +36,15 @@ export default function App() {
   // On the root, because dialogs are portaled to <body>: they and the drawer stay below the banner.
   useLayoutEffect(() => { document.documentElement.style.setProperty("--banner-h", sandbox ? `${BANNER_H}px` : "0px"); }, [sandbox]);
   useGamepad(!!settings?.ui.gamepadNavigation && !!settings?.onboardingComplete);
+
+  // Once per launch, a little after startup. Only looks; installing is always the user's click.
+  const autoUpdate = !!settings?.onboardingComplete && settings.ui.checkUpdates && !sandbox;
+  const checked = useRef(false);
+  useEffect(() => {
+    if (!autoUpdate || checked.current) return;
+    const t = setTimeout(() => { checked.current = true; void useUpdates.getState().check(); }, 8000);
+    return () => clearTimeout(t);
+  }, [autoUpdate]);
 
   const bigPicture = useApp((s) => s.bigPicture);
   const wasBig = useRef(false);

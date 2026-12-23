@@ -3,6 +3,7 @@
 //   - the tutorial sandbox, backed by a throwaway Map (see sandbox.ts)
 // Each instance owns its storage, its running games and its bottles; nothing is shared.
 
+import type { Branch, Copied, Organized, Screenshot } from "./types";
 import type {
   Events } from "./api"; import { THEMES } from "./themes"; import type {   ScanReport, Detection, GamePath,
   ManifestStatus, PathKind, RestoreReport, Snapshot, StorageInfo, VaultStatus, VerifyReport, Bottle, Game, GameExited, GameUpdate,
@@ -24,7 +25,7 @@ export interface MockOptions {
   demo?: boolean;
 }
 
-export const LS = { settings: "gc.mock.settings", games: "gc.mock.games", secrets: "gc.mock.secrets", sessions: "gc.mock.sessions", paths: "gc.mock.paths", snaps: "gc.mock.snaps", vault: "gc.mock.vault", manifest: "gc.mock.manifest", ignores: "gc.mock.ignores", google: "gc.mock.google", attention: "gc.mock.attention", pairs: "gc.mock.pairs", seeded: "gc.mock.seeded", history: "gc.mock.history" };
+export const LS = { settings: "gc.mock.settings", games: "gc.mock.games", secrets: "gc.mock.secrets", sessions: "gc.mock.sessions", paths: "gc.mock.paths", snaps: "gc.mock.snaps", vault: "gc.mock.vault", manifest: "gc.mock.manifest", ignores: "gc.mock.ignores", google: "gc.mock.google", attention: "gc.mock.attention", pairs: "gc.mock.pairs", seeded: "gc.mock.seeded", history: "gc.mock.history", organized: "gc.mock.organized", notes: "gc.mock.notes", shots: "gc.mock.shots", branches: "gc.mock.branches" };
 
 export function createMockBackend(kv: KV, emit: (event: keyof Events, detail: unknown) => void, opts: MockOptions = {}): Backend {
   const running = new Map<string, { info: RunningInfo; timer: ReturnType<typeof setTimeout>; started: number; stop?: () => void }>();
@@ -39,7 +40,7 @@ export function createMockBackend(kv: KV, emit: (event: keyof Events, detail: un
       storage: { kind: "local", location: null, syncIntervalMinutes: 15 },
       ai: { provider: "none", model: null, ollamaUrl: "http://localhost:11434", redactSecrets: true },
       backup: { encryptionEnabled: false, keepLast: 20, verifySha256: true },
-      ui: { runInBackground: true, launchAtLogin: false, gamepadNavigation: true, reduceMotion: false, theme: "midnight", accent: "auto", glass: true },
+      ui: { runInBackground: true, launchAtLogin: false, gamepadNavigation: true, reduceMotion: false, theme: "midnight", accent: "auto", glass: true, checkUpdates: true },
       wine: { extraPrefixPaths: [], defaultBottleId: null },
       library: { autoScanOnStartup: true, autoFindSaves: true, sort: "recent" },
     };
@@ -630,6 +631,83 @@ export function createMockBackend(kv: KV, emit: (event: keyof Events, detail: un
         kv.setItem(LS.vault, t);
         return { hasKey: true, fingerprint: t.slice(6, 14) } as T;
       }
+    }
+    const org = read<Organized>(LS.organized, { collections: [], tags: {} });
+    const putOrg = (o: Organized) => { o.collections.sort((x, y) => x.name.localeCompare(y.name, "en")); write(LS.organized, o); return o as T; };
+    const shots = read<Screenshot[]>(LS.shots, []);
+    const addShots = (paths: string[]) => {
+      const fresh = paths.map((p, i): Screenshot => ({ id: crypto.randomUUID(), gameId: a.gameId as string, takenAt: new Date(Date.now() - i).toISOString(), path: /^(https?:|data:)/.test(p) ? p : find(a.gameId).heroUrl ?? "" }));
+      write(LS.shots, [...fresh, ...shots]);
+      return { added: fresh.length, shots: [...fresh, ...shots].filter((s) => s.gameId === a.gameId) } as T;
+    };
+    const branches = read<Branch[]>(LS.branches, []);
+    const putBranches = (gameId: string, all: Branch[]) => {
+      write(LS.branches, all);
+      return all.filter((b) => b.gameId === gameId).sort((x, y) => Number(y.active) - Number(x.active)) as T;
+    };
+    /** Back up the "live" saves as a playthrough's snapshot. */
+    const aside = (gameId: string, name: string) => {
+      const s = mockSnapshot(find(gameId), "manual", `Playthrough: ${name}`);
+      write(LS.snaps, [s, ...read<Snapshot[]>(LS.snaps, [])]);
+      return s.id;
+    };
+    const stamp = new Date().toISOString();
+    switch (cmd) {
+      case "organized":
+        return org as T;
+      case "create_collection": {
+        const name = String(a.name).trim();
+        if (org.collections.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw `You already have a collection called ${name}`;
+        return putOrg({ ...org, collections: [...org.collections, { id: crypto.randomUUID(), name, gameIds: a.gameId ? [a.gameId as string] : [] }] });
+      }
+      case "rename_collection":
+        return putOrg({ ...org, collections: org.collections.map((c) => (c.id === a.id ? { ...c, name: String(a.name).trim() } : c)) });
+      case "delete_collection":
+        return putOrg({ ...org, collections: org.collections.filter((c) => c.id !== a.id) });
+      case "set_in_collection":
+        return putOrg({ ...org, collections: org.collections.map((c) => (c.id === a.id ? { ...c, gameIds: [...c.gameIds.filter((g) => g !== a.gameId), ...(a.member ? [a.gameId as string] : [])] } : c)) });
+      case "set_tags": {
+        const tags = (a.tags as string[]).filter((t, i, all) => all.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i).sort((x, y) => x.localeCompare(y, "en"));
+        return putOrg({ ...org, tags: { ...org.tags, [a.gameId as string]: tags } });
+      }
+      case "get_note":
+        return (read<Record<string, string>>(LS.notes, {})[a.gameId as string] ?? "") as T;
+      case "set_note":
+        write(LS.notes, { ...read<Record<string, string>>(LS.notes, {}), [a.gameId as string]: a.body });
+        return undefined as T;
+      case "list_screenshots":
+        return shots.filter((s) => s.gameId === a.gameId) as T;
+      case "add_screenshots":
+        return addShots(a.paths as string[]);
+      case "import_steam_screenshots":
+        return addShots([]);
+      case "delete_screenshot":
+        write(LS.shots, shots.filter((s) => s.id !== a.id));
+        return undefined as T;
+      case "list_branches":
+        return putBranches(a.gameId as string, branches);
+      case "create_branch": {
+        const id = a.gameId as string, mine = branches.filter((b) => b.gameId === id), cur = mine.find((b) => b.active), name = String(a.name).trim();
+        if ([...mine.map((b) => b.name), cur ? "" : "Main"].some((n) => n.toLowerCase() === name.toLowerCase())) throw `You already have a playthrough called ${name}`;
+        const snapshotId = aside(id, cur?.name ?? "Main");
+        const old = cur ? { ...cur, active: false, snapshotId, updatedAt: stamp } : { id: crypto.randomUUID(), gameId: id, name: "Main", active: false, updatedAt: stamp, snapshotId };
+        return putBranches(id, [...branches.filter((b) => b !== cur), old, { id: crypto.randomUUID(), gameId: id, name, active: true, updatedAt: stamp, snapshotId }]);
+      }
+      case "switch_branch": {
+        await new Promise((r) => setTimeout(r, 500));
+        const id = a.gameId as string, cur = branches.find((b) => b.gameId === id && b.active);
+        const snapshotId = cur && aside(id, cur.name);
+        return putBranches(id, branches.map((b) => (b === cur ? { ...b, active: false, snapshotId: snapshotId!, updatedAt: stamp } : b.id === a.id ? { ...b, active: true, updatedAt: stamp } : b)));
+      }
+      case "rename_branch":
+      case "delete_branch": {
+        const b = branches.find((x) => x.id === a.id);
+        if (!b) return [] as T;
+        return putBranches(b.gameId, cmd === "delete_branch" ? branches.filter((x) => x !== b) : branches.map((x) => (x === b ? { ...b, name: String(a.name).trim() } : x)));
+      }
+      case "copy_snapshot_to_folder":
+        await new Promise((r) => setTimeout(r, 400));
+        return { path: "~/Downloads/Games Cloud", files: read<Snapshot[]>(LS.snaps, []).find((s) => s.id === a.id)?.fileCount ?? 0 } satisfies Copied as T;
     }
     throw new Error(`mock: unknown command ${cmd}`);
   }

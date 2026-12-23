@@ -49,7 +49,7 @@ beforeEach(async () => {
       onboardingComplete: true, deviceId: "real-device", deviceName: "Real Mac", accountMode: "google", googleEmail: "real@example.com",
       storage: { kind: "drive_folder", location: "Saves", syncIntervalMinutes: 60 }, ai: { provider: "ollama", model: "m", ollamaUrl: "http://localhost:1", redactSecrets: false },
       backup: { encryptionEnabled: true, keepLast: 50, verifySha256: true },
-      ui: { runInBackground: true, launchAtLogin: true, gamepadNavigation: false, reduceMotion: false, theme: "nordic", accent: "rose", glass: true },
+      ui: { runInBackground: true, launchAtLogin: true, gamepadNavigation: false, reduceMotion: false, theme: "nordic", accent: "rose", glass: true, checkUpdates: true },
       wine: { extraPrefixPaths: ["/x"], defaultBottleId: null }, library: { autoScanOnStartup: false, autoFindSaves: false, sort: "name" },
     },
     games: [realGame],
@@ -60,6 +60,7 @@ beforeEach(async () => {
     update_settings: ({ settings }: { settings: Settings }) => { db.settings = settings; return structuredClone(settings); },
     list_games: () => structuredClone(db.games),
     running_games: () => [],
+    organized: () => ({ collections: [{ id: "c", name: "Real list", gameIds: ["real-1"] }], tags: { "real-1": ["mine"] } }),
   };
   h.events.clear();
   useApp.setState({ view: "library", prevView: "library", gameId: null, search: "", toasts: [], crash: null, scanning: false, backingUp: {}, backingUpAll: false });
@@ -79,6 +80,8 @@ describe("tutorial sandbox", () => {
       vaultGenerate: [true], vaultImport: [`GCVK1:${"A".repeat(43)}=`, true], setBottleBackend: ["b-cx", "dxvk"], resolveConflict: [DEMO.neon, "keep_local"],
       sharePairGame: ["demo-pair", DEMO.neon, null, { roots: {}, includeConfigs: false }], suggestPairMapping: [DEMO.starlight, "mock-pc", null],
       dryRunPair: [DEMO.starlight, "mock-pc", null, { roots: { "pc-save": "/a" }, includeConfigs: false }], launchGame: [DEMO.neon], googleSignIn: [false],
+      setTags: [DEMO.neon, ["fast"]], createCollection: ["New list", DEMO.neon], renameCollection: ["demo-c1", "Renamed"], setInCollection: ["demo-c1", DEMO.neon, true], setNote: [DEMO.neon, "hi"],
+      addScreenshots: [DEMO.neon, ["/a.png"]], createBranch: [DEMO.neon, "Second"], switchBranch: [DEMO.starlight, "demo-b2"], renameBranch: ["demo-b1", "Home"], copySnapshotToFolder: ["demo-snap-1"],
     };
     const failed: string[] = [];
     // Deletions and sign-out last, so earlier commands still have something to work on.
@@ -112,6 +115,9 @@ describe("tutorial sandbox", () => {
     expect(app().settings!.ui.theme).toBe("crimson");
     await app().backupGame(DEMO.starlight);
     await app().deleteGame(DEMO.neon);
+    expect(app().organized.collections.map((c) => c.name)).not.toContain("Real list");
+    await app().organize(() => api.createCollection("Demo list", null));
+    app().openCollection("demo-c1");
 
     app().exitTutorial();
     expect(data()).toEqual(before); // immediately, not after a reload

@@ -1,3 +1,4 @@
+import { canUpdate, useUpdates } from "../lib/updates";
 import { confirmAction } from "../components/Confirm";
 import { fmtCount, fmtDate } from "../lib/format";
 import clsx from "clsx";
@@ -5,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Bot, Check, Cloud, CloudOff, Compass, CloudUpload, Copy, LogOut, Cpu, Eye, EyeOff, FileCheck, Palette, ScanSearch, FolderSearch, Gamepad2, HardDrive, KeyRound, Laptop, Link2, Loader2, Lock, MonitorSmartphone,
   Layers, Power, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Wine,
+Download,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BACKENDS, PathInput } from "../components/LaunchSettings";
@@ -159,11 +161,38 @@ function AccountTab() {
   );
 }
 
+function UpdateRow() {
+  const { state, check, install } = useUpdates();
+  const auto = useApp((s) => s.settings!.ui.checkUpdates);
+  const saveSettings = useApp((s) => s.saveSettings);
+  const playing = useApp((s) => Object.keys(s.running).length > 0);
+  const desc = {
+    idle: "Get new versions from GitHub.",
+    checking: "Checking…",
+    current: "You have the latest version.",
+    available: state.status === "available" ? `Version ${state.version} is ready to install. The app restarts to update.` : "",
+    downloading: state.status === "downloading" ? `Downloading ${state.version}${state.progress === null ? "…" : ` · ${state.progress}%`}` : "",
+    failed: state.status === "failed" ? `Couldn't update: ${state.error}` : "",
+  }[state.status];
+  return (
+    <>
+      <Row icon={<Download size={17} />} title="Updates" desc={desc}>
+        {state.status === "available" ? <Button size="sm" variant="primary" disabled={playing} onClick={() => void install()}>Update and restart</Button>
+          : <Button size="sm" disabled={state.status === "checking" || state.status === "downloading"} onClick={() => void check()}>Check now</Button>}
+      </Row>
+      <Row icon={<RefreshCw size={17} />} title="Check for updates automatically" desc="Once each time the app starts. Nothing installs until you say so.">
+        <Toggle label="Check for updates automatically" checked={auto} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, checkUpdates: v } }))} />
+      </Row>
+    </>
+  );
+}
+
 function AboutSection() {
   const { info, saveSettings, sandbox } = useApp();
   return (
     <Section title="About">
       <Row icon={<Sparkles size={17} />} title={`Games Cloud ${info?.version ?? ""}`} desc={<span className="select-text break-all">Data: {info?.dataDir}</span>} />
+      {canUpdate && <UpdateRow />}
       <Row icon={<RotateCcw size={17} />} title="Setup wizard" desc="Walk through first-run setup again. Your library is kept.">
         <Button size="sm" disabled={sandbox} onClick={() => saveSettings((x) => ({ ...x, onboardingComplete: false }))}>Run again</Button>
       </Row>

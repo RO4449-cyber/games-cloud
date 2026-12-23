@@ -105,6 +105,7 @@ pub fn delete_game(state: State<AppState>, id: String) -> AppResult<()> {
     // Artwork copied from the Steam cache belongs to this game only.
     if !id.is_empty() && !id.contains(['/', '\\', '.']) {
         let _ = std::fs::remove_dir_all(state.data_dir.join("artwork").join(&id));
+        let _ = std::fs::remove_dir_all(crate::library::shots_dir(&state.data_dir, &id));
     }
     Ok(())
 }
@@ -153,7 +154,7 @@ pub fn secret_status() -> HashMap<&'static str, bool> {
     secrets::ALLOWED.iter().map(|n| (*n, secrets::has(n))).collect()
 }
 
-fn lock<'a>(state: &'a State<AppState>) -> AppResult<std::sync::MutexGuard<'a, rusqlite::Connection>> {
+pub(crate) fn lock<'a>(state: &'a State<AppState>) -> AppResult<std::sync::MutexGuard<'a, rusqlite::Connection>> {
     state.db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()))
 }
 
@@ -368,7 +369,7 @@ pub fn backup_ctx(state: &AppState) -> AppResult<backup::Ctx<'_>> {
 }
 
 /// Run blocking backup work off the async runtime with access to AppState.
-async fn blocking<T: Send + 'static>(app: AppHandle, f: impl FnOnce(&AppState) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+pub(crate) async fn blocking<T: Send + 'static>(app: AppHandle, f: impl FnOnce(&AppState) -> AppResult<T> + Send + 'static) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(move || f(&app.state::<AppState>()))
         .await
         .map_err(|e| AppError::Msg(e.to_string()))?

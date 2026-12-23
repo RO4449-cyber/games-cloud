@@ -1,5 +1,6 @@
 mod autosaves;
 mod backup;
+mod branches;
 mod commands;
 mod cloud;
 mod cloud_cmds;
@@ -15,6 +16,8 @@ mod fake_drive;
 mod error;
 mod games;
 mod launcher;
+mod library;
+mod library_cmds;
 mod ludusavi;
 mod metadata;
 mod oauth;
@@ -45,6 +48,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(launcher::Running::default())
         .manage(doctor_cmds::Doctor::default())
         .plugin(tauri_plugin_autostart::init(
@@ -180,6 +185,24 @@ pub fn run() {
             commands::find_saves,
             commands::play_history,
             cloud_cmds::test_drive,
+            library_cmds::organized,
+            library_cmds::create_collection,
+            library_cmds::rename_collection,
+            library_cmds::delete_collection,
+            library_cmds::set_in_collection,
+            library_cmds::set_tags,
+            library_cmds::get_note,
+            library_cmds::set_note,
+            library_cmds::list_screenshots,
+            library_cmds::add_screenshots,
+            library_cmds::import_steam_screenshots,
+            library_cmds::delete_screenshot,
+            library_cmds::list_branches,
+            library_cmds::create_branch,
+            library_cmds::switch_branch,
+            library_cmds::rename_branch,
+            library_cmds::delete_branch,
+            library_cmds::copy_snapshot_to_folder,
             commands::scan_libraries,
             commands::scan_ignored_count,
             commands::clear_scan_ignores,

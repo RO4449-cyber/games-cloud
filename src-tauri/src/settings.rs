@@ -75,6 +75,9 @@ pub struct UiSettings {
     /// Translucent, reflective surfaces. Off = solid panels.
     #[serde(default = "yes")]
     pub glass: bool,
+    /// Ask GitHub for a newer version when the app starts.
+    #[serde(default = "yes")]
+    pub check_updates: bool,
     /// One of `ACCENTS`. "auto" uses the theme's own accent; the others override it.
     #[serde(default = "default_accent")]
     pub accent: String,
@@ -162,6 +165,7 @@ impl Default for Settings {
                 reduce_motion: false,
                 theme: default_theme(),
                 glass: true,
+                check_updates: true,
                 accent: default_accent(),
             },
             wine: WineSettings { extra_prefix_paths: vec![], default_bottle_id: None },

@@ -3,13 +3,14 @@ import { fmtDateTime, fmtFull } from "../lib/format";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Check, CloudUpload, Download, FileCog, FolderPlus, History, Loader2, Lock, MoreHorizontal, Pencil, Plus,
+  Check, CloudUpload, Download, FolderDown, FileCog, FolderPlus, History, Loader2, Lock, MoreHorizontal, Pencil, Plus,
   RotateCcw, ScanSearch, ShieldAlert, ShieldCheck, Trash2, Upload, X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, pickPath, pickSavePath } from "../lib/api";
+import { api, pickPath, pickSavePath, revealPath } from "../lib/api";
 import { formatBytes, formatPlaytime, timeAgo, useApp } from "../lib/store";
 import type { Detection, Game, GamePath, PathKind, Snapshot } from "../lib/types";
+import { Playthroughs } from "./Playthroughs";
 import { CloudPill } from "./SyncBadge";
 import { Modal } from "./Modal";
 import { Button, Card, Input, Pill, Segmented, Toggle } from "./ui";
@@ -98,6 +99,8 @@ export function SavesPanel({ game }: { game: Game }) {
       </Card>
       </div>
 
+      <Playthroughs game={game} hasPaths={paths.length > 0} onChanged={load} />
+
       {/* ---------------- backup bar */}
       <div className="flex items-center gap-3">
         <Input className="w-72" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Name this snapshot (optional)" maxLength={80}
@@ -172,6 +175,14 @@ function TimelineItem({ snap, latest, onRestore, onChanged }: { snap: Snapshot; 
     if (!dest) return;
     try { toast(`Exported ${await api.exportSnapshotZip(snap.id, dest)} files`, "good"); } catch (e) { toast(String(e), "error"); }
   };
+  const copyOut = async () => {
+    setMenu(false);
+    toast("Copying to Downloads…");
+    try {
+      const c = await api.copySnapshotToFolder(snap.id);
+      toast(`Copied ${c.files} file${c.files === 1 ? "" : "s"} to Downloads, all verified. Your current saves weren't touched.`, "good", { label: "Show", run: () => void revealPath(c.path) });
+    } catch (e) { toast(String(e), "error"); }
+  };
   const remove = async () => {
     setMenu(false);
     if (!(await confirmAction({ title: "Delete this snapshot?", body: `“${title}” from ${fmtDateTime(date)} will be gone for good. Your current save files aren't touched.`, action: "Delete", danger: true }))) return;
@@ -221,6 +232,7 @@ function TimelineItem({ snap, latest, onRestore, onChanged }: { snap: Snapshot; 
                 <motion.div initial={{ opacity: 0, y: -4, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }}
                   className="glass absolute right-0 top-9 z-20 w-48 rounded-xl p-1 shadow-2xl" role="menu">
                   <MenuItem icon={<Pencil size={13} />} label={snap.tag && snap.kind !== "safety" ? "Rename" : "Name & keep"} onClick={() => { setMenu(false); setEditing(true); }} />
+                  <MenuItem icon={<FolderDown size={13} />} label="Copy to Downloads" onClick={copyOut} />
                   <MenuItem icon={<Download size={13} />} label="Export ZIP…" onClick={exportZip} />
                   <MenuItem icon={<Trash2 size={13} />} label="Delete" danger onClick={remove} />
                 </motion.div>

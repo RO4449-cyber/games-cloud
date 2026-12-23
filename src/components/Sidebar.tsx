@@ -1,9 +1,11 @@
 import clsx from "clsx";
 import { motion } from "framer-motion";
-import { Activity, ChartColumn, ChevronRight, Tv, CircleQuestionMark, Clock, Gamepad2, Search, Settings, Star, Stethoscope } from "lucide-react";
-import type { ReactNode } from "react";
+import { Activity, ChartColumn, ChevronRight, Tv, CircleQuestionMark, Clock, Download, Folder, Gamepad2, Loader2, Plus, Search, Settings, Star, Stethoscope } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { useApp, type View } from "../lib/store";
+import { useUpdates } from "../lib/updates";
 import { LogoMark } from "./Brand";
+import { CollectionDialog } from "./Organize";
 import { MOD } from "./Palette";
 
 const NAV: { view: View; label: string; icon: ReactNode; section?: string }[] = [
@@ -17,10 +19,12 @@ const NAV: { view: View; label: string; icon: ReactNode; section?: string }[] = 
 
 export function Sidebar() {
   const { view: rawView, prevView, setView, settings, games, startSignIn, openSettings, syncing, startTutorial, sandbox } = useApp();
-  const setPalette = useApp((s) => s.setPalette);
+  const { setPalette, organized, collectionId, openCollection } = useApp();
+  const [creating, setCreating] = useState(false);
   const touring = useApp((s) => s.tourSpot !== null);
   const signingIn = useApp((s) => !!s.signIn);
   const view = rawView === "game" ? prevView : rawView;
+  const collection = view === "library" ? collectionId : null;
   const google = settings?.accountMode === "google";
   // Signed in, but snapshots still go to a local folder: nothing syncs, so don't show green.
   const idle = google && settings?.storage.kind === "local";
@@ -40,17 +44,27 @@ export function Sidebar() {
         </button>
       </div>
 
-      <nav className="relative flex-1 space-y-0.5 px-3">
+      <nav className="relative min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 pb-2">
         {NAV.map((n) => (
           <div key={n.view}>
             {n.section && <div className="px-3 pb-1.5 pt-5 text-[11px] font-medium uppercase tracking-wider text-faint">{n.section}</div>}
-            <NavItem active={view === n.view} onClick={() => setView(n.view)} icon={n.icon} label={n.label}
+            <NavItem active={view === n.view && !collection} onClick={() => (n.view === "library" ? openCollection(null) : setView(n.view))} icon={n.icon} label={n.label}
               badge={n.view === "library" ? games.length : undefined} />
           </div>
         ))}
+        <div className="flex items-center justify-between pb-1 pl-3 pr-1 pt-4">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-faint">Collections</span>
+          <button onClick={() => setCreating(true)} disabled={touring} aria-label="New collection" title="New collection"
+            className="grid size-6 place-items-center rounded-md text-faint transition hover:bg-white/[0.06] hover:text-fg active:scale-95"><Plus size={14} /></button>
+        </div>
+        {organized.collections.map((c) => (
+          <NavItem key={c.id} active={collection === c.id} onClick={() => openCollection(c.id)} icon={<Folder size={17} />} label={c.name} badge={c.gameIds.length} />
+        ))}
       </nav>
+      <CollectionDialog open={creating} onClose={() => setCreating(false)} collection={null} />
 
       <div className="relative space-y-2 p-3">
+        <UpdateButton />
         <div className="flex items-center gap-1">
           <NavItem active={view === "settings"} onClick={() => setView("settings")} icon={<Settings size={17} />} label="Settings" />
           <button onClick={() => useApp.getState().setBigPicture(true)} disabled={touring} aria-label="Big Picture" title="Big Picture: full screen, made for a controller"
@@ -87,6 +101,21 @@ export function Sidebar() {
   );
 }
 
+/** Only there while there is an update to install. */
+function UpdateButton() {
+  const { state, install } = useUpdates();
+  const playing = useApp((s) => Object.keys(s.running).length > 0);
+  if (state.status !== "available" && state.status !== "downloading") return null;
+  const busy = state.status === "downloading";
+  return (
+    <button onClick={() => void install()} disabled={busy || playing} title={playing ? "Quit your game first: the app restarts to update" : "Downloads the update and restarts the app"}
+      className="gloss flex w-full items-center gap-2.5 rounded-lg bg-accent-500 px-3 py-2 text-left text-xs font-medium text-on-accent transition hover:bg-accent-600 active:scale-[0.98] disabled:opacity-60">
+      {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+      <span className="flex-1">{busy ? `Updating${state.progress === null ? "…" : ` ${state.progress}%`}` : `Update to ${state.version}`}</span>
+    </button>
+  );
+}
+
 function NavItem({ active, onClick, icon, label, badge }: { active: boolean; onClick: () => void; icon: ReactNode; label: string; badge?: number }) {
   return (
     <button
@@ -100,7 +129,7 @@ function NavItem({ active, onClick, icon, label, badge }: { active: boolean; onC
         </motion.span>
       )}
       <span className={clsx("relative", active ? "text-accent-400" : "text-faint")}>{icon}</span>
-      <span className="relative flex-1 text-left">{label}</span>
+      <span className="relative min-w-0 flex-1 truncate text-left">{label}</span>
       {badge !== undefined && badge > 0 && <span className="relative text-[11px] tabular-nums text-faint">{badge}</span>}
     </button>
   );

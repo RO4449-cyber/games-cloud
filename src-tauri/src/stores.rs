@@ -426,6 +426,7 @@ pub fn epic_launch_url(app_name: &str) -> String {
 // ------------------------------------------------------------------ default locations
 
 pub struct Roots {
+    pub steam_root: Option<PathBuf>,
     pub steam: Vec<PathBuf>,
     pub steam_cache: Option<PathBuf>,
     pub gog: Vec<PathBuf>,
@@ -455,6 +456,7 @@ pub fn default_roots() -> Roots {
     }
     let steam = steam_root.as_deref().map(steam_libraries).unwrap_or_default();
     Roots {
+        steam_root: steam_root.clone(),
         steam_cache: steam_root.map(|r| r.join("appcache/librarycache")).filter(|p| p.is_dir()),
         steam,
         gog,

@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Activity, ChartColumn, Clock, Dices, FolderSearch, Tv, Compass, CornerDownLeft, Gamepad2, HardDriveUpload, Play, RefreshCw, ScanSearch, Search, Settings, Star, Stethoscope } from "lucide-react";
+import { Activity, ChartColumn, Clock, Dices, Folder, FolderSearch, Tv, Compass, CornerDownLeft, Gamepad2, HardDriveUpload, Play, RefreshCw, ScanSearch, Search, Settings, Star, Stethoscope } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useApp } from "../lib/store";
 import { Art } from "./Artwork";
@@ -51,7 +51,7 @@ export function Palette() {
 }
 
 function Panel({ close }: { close: () => void }) {
-  const { games, running, openGame, launch, setView, openSettings, scanLibraries, backupAll, syncNow, startTutorial, settings, setBigPicture, surprise, findSaves } = useApp();
+  const { games, running, openGame, launch, setView, openSettings, scanLibraries, backupAll, syncNow, startTutorial, settings, setBigPicture, surprise, findSaves, organized, openCollection } = useApp();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
 
@@ -61,7 +61,8 @@ function Panel({ close }: { close: () => void }) {
       icon: <Art url={g.coverUrl} className="size-full object-cover" fallback={<Gamepad2 size={15} />} />,
       run: () => openGame(g.id), alt: running[g.id] ? undefined : { label: "Play", run: () => void launch(g.id) },
     })),
-    { id: "v-lib", label: "Library", hint: "Go to", icon: <Gamepad2 size={15} />, run: () => setView("library") },
+    { id: "v-lib", label: "Library", hint: "Go to", icon: <Gamepad2 size={15} />, run: () => openCollection(null) },
+    ...organized.collections.map((c): Item => ({ id: `c-${c.id}`, label: c.name, hint: "Collection", words: "collection", icon: <Folder size={15} />, run: () => openCollection(c.id) })),
     { id: "v-fav", label: "Favorites", hint: "Go to", icon: <Star size={15} />, run: () => setView("favorites") },
     { id: "v-rec", label: "Recently Played", hint: "Go to", icon: <Clock size={15} />, run: () => setView("recent") },
     { id: "v-stat", label: "Play Stats", hint: "Go to", words: "playtime hours streak year review", icon: <ChartColumn size={15} />, run: () => setView("stats") },
@@ -75,7 +76,7 @@ function Panel({ close }: { close: () => void }) {
     { id: "a-scan", label: "Scan libraries", hint: "Action", words: "steam gog epic import", icon: <ScanSearch size={15} />, run: () => void scanLibraries() },
     ...(settings && settings.storage.kind !== "local" ? [{ id: "a-sync", label: "Sync now", hint: "Action", words: "cloud drive", icon: <RefreshCw size={15} />, run: () => void syncNow() }] : []),
     { id: "a-tour", label: "Start the tutorial", hint: "Action", words: "help tour", icon: <Compass size={15} />, run: startTutorial },
-  ], [games, running, settings, openGame, launch, setView, openSettings, scanLibraries, backupAll, syncNow, startTutorial, setBigPicture, surprise, findSaves]);
+  ], [games, running, settings, openGame, launch, setView, openSettings, scanLibraries, backupAll, syncNow, startTutorial, setBigPicture, surprise, findSaves, organized, openCollection]);
 
   const shown = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);

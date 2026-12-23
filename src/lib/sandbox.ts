@@ -3,7 +3,7 @@
 // database, disk, keychain, localStorage or Drive.
 
 import { DEMO_EMAIL, LS, type KV } from "./mock";
-import type { Game, GamePath, Pair, PlaySession, PlaySpan, Settings, Snapshot } from "./types";
+import type { Branch, Organized, Screenshot, Game, GamePath, Pair, PlaySession, PlaySpan, Settings, Snapshot } from "./types";
 
 export const DEMO = { starlight: "demo-starlight", neon: "demo-neon", ashes: "demo-ashes", crash: "demo-crash" } as const;
 
@@ -138,6 +138,16 @@ export function demoData(real: Settings): KV & { size: () => number } {
     device: { id: "mock-pc", name: "Gaming PC", platform: "windows", isSelf: false, lastSeen: ago(HOUR), paired: true },
     games: [{ gameId: DEMO.starlight, gameName: "Starlight Valley", cloudKey: "name:starlight valley", mapping: { roots: { "pc-save": "~/Library/Application Support/StarlightValley/Saves" }, includeConfigs: false } }],
   }] satisfies Pair[]);
+  put(LS.organized, {
+    collections: [{ id: "demo-c1", name: "Cozy evenings", gameIds: [DEMO.starlight] }, { id: "demo-c2", name: "Finish this year", gameIds: [DEMO.ashes, DEMO.neon] }],
+    tags: { [DEMO.starlight]: ["farming", "relaxing"], [DEMO.neon]: ["racing"], [DEMO.ashes]: ["story", "tough"] },
+  } satisfies Organized);
+  put(LS.notes, { [DEMO.starlight]: "Winter plan\n- Give Mira the opal on day 12\n- Cave level 80: bring the lantern\n- Save up for the second barn" });
+  put(LS.shots, ([[starlight, 5], [starlight, 29], [starlight, 76]] as const).map(([s, h], i): Screenshot => ({ id: `demo-shot-${i}`, gameId: DEMO.starlight, path: svg(1600 - i * 250, 900 - i * 90, s(1600 - i * 250, 900 - i * 90)), takenAt: ago(h * HOUR) })));
+  put(LS.branches, [
+    { id: "demo-b1", gameId: DEMO.starlight, name: "Main farm", active: true, updatedAt: ago(20 * DAY), snapshotId: "demo-snap-3" },
+    { id: "demo-b2", gameId: DEMO.starlight, name: "Co-op with Sam", active: false, updatedAt: ago(3 * DAY), snapshotId: "demo-snap-3" },
+  ] satisfies Branch[]);
   put(LS.secrets, { anthropic_api_key: true }); // a flag, not a key
   put(LS.manifest, { downloadedAt: ago(DAY), gameCount: 18734, etag: "demo" });
   put(LS.seeded, 1); // no surprise sync conflict mid-tour

@@ -12,6 +12,7 @@ import type {
   RunningInfo, SecretName, SecretStatus, Settings, SgdbGame, Attention, CloudGame, DeviceInfo, DryRun, GameSync, GoogleStatus, Mapping,
   MappingSuggestion, Pair, QueueItem, QueueReport, Resolution, SyncReport, AnalysisView, BundlePreview, ContextView, CrashSession,
   FixPreview, FixResult, SessionSummary, PlaySpan, AutoReport, DriveCheck,
+  Branch, Copied, Gallery, Organized, Screenshot,
 } from "./types";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -97,6 +98,25 @@ export const api = {
   undoFix: (backupId: string) => call<string>("undo_fix", { backupId }),
   supportBundlePreview: (sessionId: string) => call<BundlePreview>("support_bundle_preview", { sessionId }),
   exportSupportBundle: (sessionId: string, dest: string) => call<BundlePreview>("export_support_bundle", { sessionId, dest }),
+  // Collections, tags, notes, screenshots, save branches
+  organized: () => call<Organized>("organized"),
+  createCollection: (name: string, gameId: string | null) => call<Organized>("create_collection", { name, gameId }),
+  renameCollection: (id: string, name: string) => call<Organized>("rename_collection", { id, name }),
+  deleteCollection: (id: string) => call<Organized>("delete_collection", { id }),
+  setInCollection: (id: string, gameId: string, member: boolean) => call<Organized>("set_in_collection", { id, gameId, member }),
+  setTags: (gameId: string, tags: string[]) => call<Organized>("set_tags", { gameId, tags }),
+  getNote: (gameId: string) => call<string>("get_note", { gameId }),
+  setNote: (gameId: string, body: string) => call<void>("set_note", { gameId, body }),
+  listScreenshots: (gameId: string) => call<Screenshot[]>("list_screenshots", { gameId }),
+  addScreenshots: (gameId: string, paths: string[]) => call<Gallery>("add_screenshots", { gameId, paths }),
+  importSteamScreenshots: (gameId: string) => call<Gallery>("import_steam_screenshots", { gameId }),
+  deleteScreenshot: (id: string) => call<void>("delete_screenshot", { id }),
+  listBranches: (gameId: string) => call<Branch[]>("list_branches", { gameId }),
+  createBranch: (gameId: string, name: string) => call<Branch[]>("create_branch", { gameId, name }),
+  switchBranch: (gameId: string, id: string) => call<Branch[]>("switch_branch", { gameId, id }),
+  renameBranch: (id: string, name: string) => call<Branch[]>("rename_branch", { id, name }),
+  deleteBranch: (id: string) => call<Branch[]>("delete_branch", { id }),
+  copySnapshotToFolder: (id: string) => call<Copied>("copy_snapshot_to_folder", { id }),
 };
 
 export type Events = { "game://started": RunningInfo; "game://exited": GameExited; "backup://done": BackupDone; "library://scanned": ScanReport; "library://artwork": Game; "tray://sync-now": null; "sync://done": SyncReport; "sync://queue": unknown; "sync://failed": string; "session://summary": SessionSummary; "saves://found": AutoReport };
@@ -196,6 +216,21 @@ export async function pickPath(opts: { directory?: boolean; title?: string; defa
   const { open } = await import("@tauri-apps/plugin-dialog");
   const r = await inWorld(REAL, open({ multiple: false, directory: !!opts.directory, title: opts.title, defaultPath: opts.defaultPath }));
   return typeof r === "string" ? r : null;
+}
+
+/** Native picker for one or more images. */
+export async function pickImages(): Promise<string[]> {
+  if (world !== REAL) return ["/Demo/screenshot.png"];
+  if (!isTauri) { const p = window.prompt("Image URL"); return p ? [p] : []; }
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  return (await inWorld(REAL, open({ multiple: true, title: "Choose screenshots", filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }] }))) ?? [];
+}
+
+/** Show a file or folder in Finder / Explorer. */
+export async function revealPath(path: string): Promise<void> {
+  if (world !== REAL || !isTauri) return;
+  const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+  await revealItemInDir(path);
 }
 
 /** Big Picture takes the whole screen in the native app; the browser preview just fills the page. */

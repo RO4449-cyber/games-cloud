@@ -211,6 +211,47 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE games ADD COLUMN saves_managed INTEGER NOT NULL DEFAULT 0;
     UPDATE games SET saves_managed = 1 WHERE id IN (SELECT game_id FROM game_paths);
     "#,
+    // v7 — collections, tags, notes, screenshots and save branches (named playthroughs)
+    r#"
+    CREATE TABLE collections (
+        id         TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE collection_games (
+        collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+        game_id       TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+        added_at      TEXT NOT NULL,
+        PRIMARY KEY (collection_id, game_id)
+    );
+    CREATE TABLE game_tags (
+        game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+        tag     TEXT NOT NULL COLLATE NOCASE,
+        PRIMARY KEY (game_id, tag)
+    );
+    CREATE TABLE game_notes (
+        game_id    TEXT PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+        body       TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE screenshots (
+        id       TEXT PRIMARY KEY,
+        game_id  TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+        file     TEXT NOT NULL,
+        origin   TEXT NOT NULL,
+        taken_at TEXT NOT NULL,
+        UNIQUE (game_id, origin)
+    );
+    CREATE TABLE save_branches (
+        id          TEXT PRIMARY KEY,
+        game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        snapshot_id TEXT,
+        active      INTEGER NOT NULL DEFAULT 0,
+        updated_at  TEXT NOT NULL
+    );
+    CREATE INDEX idx_save_branches_game ON save_branches(game_id);
+    "#,
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
