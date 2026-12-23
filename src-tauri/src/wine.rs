@@ -271,6 +271,8 @@ mod tests {
         Bottle { id: "b".into(), kind: kind.into(), name: "Steam".into(), path: "/p".into(), graphics_backend: None, runner: Some("/w".into()), exists: true }
     }
 
+    // Wine prefixes only exist on macOS and Linux, and `d:` is a drive on Windows.
+    #[cfg(unix)]
     #[test]
     fn path_mapping_round_trips() {
         let prefix = Path::new("/bottles/x");

@@ -320,7 +320,7 @@ mod tests {
         apply(&db, &m, None).unwrap();
         let got = savepaths::list(&db.lock().unwrap(), &id).unwrap();
         assert_eq!(got.len(), 1);
-        assert!(got[0].kind == "save" && got[0].path.ends_with("Quest/Saves"));
+        assert!(got[0].kind == "save" && std::path::Path::new(&got[0].path).ends_with("Quest/Saves"), "{}", got[0].path);
     }
 
     #[test]

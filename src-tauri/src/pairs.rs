@@ -453,8 +453,10 @@ mod tests {
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
         crate::db::migrate(&mut conn).unwrap();
         let g = crate::games::add(&conn, serde_json::from_value(serde_json::json!({ "name": "Stardew Valley", "source": "wine" })).unwrap()).unwrap();
-        savepaths::add(&conn, &g.id, "save", "/A/Saves", "wine", "manual").unwrap();
-        savepaths::add(&conn, &g.id, "save", "/B/Saves", "wine", "manual").unwrap();
+        // "/A" is not an absolute path on Windows.
+        let abs = |p: &str| if cfg!(windows) { format!("C:{p}") } else { p.to_string() };
+        savepaths::add(&conn, &g.id, "save", &abs("/A/Saves"), "wine", "manual").unwrap();
+        savepaths::add(&conn, &g.id, "save", &abs("/B/Saves"), "wine", "manual").unwrap();
         let meta = SnapshotMeta {
             device_id: "pc".into(),
             roots: vec![root("w-save", "save", r"C:\X\Saves"), root("w-cfg", "config", r"C:\X\cfg")],
@@ -468,11 +470,11 @@ mod tests {
         };
         // Two equally good local folders: no automatic choice.
         assert!(mapping_for(&conn, &g.id, &meta).unwrap().is_none());
-        let mapping = Mapping { roots: [("w-save".to_string(), "/B/Saves".to_string()), ("w-cfg".to_string(), "/B/cfg".to_string())].into(), include_configs: false };
+        let mapping = Mapping { roots: [("w-save".to_string(), abs("/B/Saves")), ("w-cfg".to_string(), abs("/B/cfg"))].into(), include_configs: false };
         save_mapping_for_device(&conn, "me", &g.id, "pc", "PC", &serde_json::to_string(&mapping).unwrap()).unwrap();
         let m = mapping_for(&conn, &g.id, &meta).unwrap().unwrap();
         assert_eq!(m.len(), 1, "config root left out by default");
-        assert_eq!(m["w-save"], PathBuf::from("/B/Saves"));
+        assert_eq!(m["w-save"], PathBuf::from(abs("/B/Saves")));
         let pairs = list_pairs(&conn, "me").unwrap();
         assert_eq!(pairs[0].device.name, "PC");
         assert_eq!(pairs[0].games[0].mapping, mapping);
