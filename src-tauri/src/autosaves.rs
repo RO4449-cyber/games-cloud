@@ -103,14 +103,20 @@ fn too_broad(path: &Path, install: Option<&Path>, protected: &[PathBuf]) -> bool
     path.components().count() < 4 || install.is_some_and(|i| i.starts_with(path)) || protected.iter().any(|p| p.starts_with(path))
 }
 
-/// What can be added without asking. Empty unless there's a save folder, not just configs.
-fn safe_to_add(d: &Detection, game: &Game, bottle: Option<&Bottle>) -> Vec<Suggestion> {
-    let mut protected: Vec<PathBuf> =
+/// Folders shared by many apps.
+fn protected(bottle: Option<&Bottle>) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> =
         [dirs::home_dir(), dirs::document_dir(), dirs::config_dir(), dirs::data_dir(), dirs::data_local_dir(), dirs::preference_dir()].into_iter().flatten().collect();
     if let Some(b) = bottle {
         let c = ludusavi::Context::wine(Path::new(&b.path), None, None);
-        protected.extend([c.win_app_data, c.win_local_app_data, c.win_local_app_data_low, c.win_documents, c.win_public, c.win_program_data]);
+        all.extend([c.win_app_data, c.win_local_app_data, c.win_local_app_data_low, c.win_documents, c.win_public, c.win_program_data]);
     }
+    all
+}
+
+/// What can be added without asking. Empty unless there's a save folder, not just configs.
+fn safe_to_add(d: &Detection, game: &Game, bottle: Option<&Bottle>) -> Vec<Suggestion> {
+    let protected = protected(bottle);
     let install = game.install_dir.as_deref().filter(|d| !d.is_empty()).map(Path::new);
     let ok: Vec<Suggestion> = d
         .suggestions
@@ -176,6 +182,30 @@ pub fn apply(db: &std::sync::Mutex<Connection>, manifest: &Manifest, only: Optio
     Ok(rep)
 }
 
+/// Where this game will keep its saves, for a game that is installed but hasn't created
+/// the folder yet. Only for games with saves in the cloud, so those can be placed.
+/// Adds it only when the database names exactly one place. True if it was added.
+pub fn expect(db: &std::sync::Mutex<Connection>, manifest: &Manifest, game_id: &str) -> AppResult<bool> {
+    let lock = || db.lock().map_err(|_| AppError::Msg("db lock poisoned".into()));
+    let (game, bottle) = {
+        let conn = lock()?;
+        let Some(g) = candidates(&conn, Some(game_id))?.pop() else { return Ok(false) };
+        let b = bottle_of(&conn, &g)?;
+        (g, b)
+    };
+    let saves: Vec<Suggestion> = detect(manifest, &game, bottle.as_ref()).suggestions.into_iter().filter(|s| s.kind == "save").collect();
+    let [only] = &saves[..] else { return Ok(false) };
+    // Rebuilt from its parts, so Windows gets backslashes throughout.
+    let path: PathBuf = Path::new(&only.path).components().collect();
+    let install = game.install_dir.as_deref().filter(|d| !d.is_empty()).map(Path::new);
+    if only.exists || too_broad(&path, install, &protected(bottle.as_ref())) {
+        return Ok(false);
+    }
+    let platform = if game.source == "wine" { "wine" } else { savepaths::current_platform() };
+    savepaths::add(&*lock()?, game_id, "save", &path.to_string_lossy(), platform, "ludusavi")?;
+    Ok(true)
+}
+
 /// One at a time, so two triggers don't download the database twice.
 static GATE: std::sync::LazyLock<tauri::async_runtime::Mutex<()>> = std::sync::LazyLock::new(Default::default);
 
@@ -226,11 +256,20 @@ pub fn spawn(app: &AppHandle, only: Option<String>) {
         if !enabled(&app) {
             return;
         }
+        let first_time = ludusavi::status(&app.state::<AppState>().data_dir).downloaded_at.is_none();
         match run(&app, only).await {
-            Ok(rep) if !rep.found.is_empty() => {
-                let _ = app.emit("saves://found", rep);
+            Ok(rep) => {
+                let cloud = app.state::<AppState>().db.lock().ok().and_then(|c| settings::load(&c).ok()).is_some_and(|s| s.storage.kind != settings::StorageKind::Local);
+                let found = !rep.found.is_empty();
+                if found {
+                    let _ = app.emit("saves://found", AutoReport { backup_follows: cloud, ..rep });
+                }
+                // Now that saves can be matched, don't wait for the next scheduled sync:
+                // on a new device this is what brings the other device's saves over.
+                if cloud && (found || first_time) {
+                    let _ = app.emit("tray://sync-now", ());
+                }
             }
-            Ok(_) => {}
             Err(e) => log::warn!("automatic save detection: {e}"),
         }
     });
@@ -293,6 +332,19 @@ mod tests {
         assert_eq!((rep.found.len(), rep.found[0].locations), (1, 1));
         assert_eq!(paths(&db, &id), vec![("save".into(), "ludusavi".into()), ("config".into(), "ludusavi".into())]);
         assert_eq!(apply(&db, &m, None).unwrap().checked, 0, "a game with locations is left alone");
+    }
+
+    #[test]
+    fn expects_a_folder_only_when_there_is_one_clear_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (db, id) = setup(tmp.path());
+        let two = manifest("    <winAppData>/Quest/Saves:\n      tags: [save]\n    <winLocalAppData>/Quest:\n      tags: [save]\n");
+        assert!(!expect(&db, &two, &id).unwrap(), "two possible places");
+        assert!(!expect(&db, &manifest("    <winAppData>:\n      tags: [save]\n"), &id).unwrap(), "a shared folder");
+        assert!(paths(&db, &id).is_empty());
+        assert!(expect(&db, &manifest(SAVES), &id).unwrap());
+        assert_eq!(paths(&db, &id), vec![("save".into(), "ludusavi".into())]);
+        assert!(!expect(&db, &manifest(SAVES), &id).unwrap(), "already known");
     }
 
     #[test]

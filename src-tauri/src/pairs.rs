@@ -246,8 +246,13 @@ pub fn suggest(remote: &[RootInfo], files: &[backup::FileInfo], local: &[GamePat
                 .max_by(|a, b| a.2.total_cmp(&b.2));
             let (local_path, confidence, reason) = match best {
                 Some((l, n, score)) if n >= 2 => (Some(l.path.clone()), if n >= 3 { score.max(0.85) } else { 0.7 }, format!("Same last {n} folders")),
-                _ if r.kind == "save" && remote_saves == 1 && local_saves.len() == 1 => {
-                    (Some(local_saves[0].path.clone()), 0.7, "Only save folder on each device".into())
+                Some((l, _, _)) if r.kind == "save" && remote_saves == 1 && local_saves.len() == 1 => {
+                    (Some(l.path.clone()), 0.7, "Only save folder on each device".into())
+                }
+                // Different names can mean different levels ("Game" here, "Game/Saves" there).
+                // Restoring into the wrong level would remove files, so the user confirms it.
+                None if r.kind == "save" && remote_saves == 1 && local_saves.len() == 1 => {
+                    (Some(local_saves[0].path.clone()), 0.5, "Only save folder on each device, but the names differ".into())
                 }
                 Some((l, _, score)) => (Some(l.path.clone()), score.min(0.5), "Same folder name".into()),
                 None => (None, 0.0, "No matching folder here — choose one".into()),
@@ -445,6 +450,18 @@ mod tests {
         let two = [gp("a", "save", "/Games/X/One"), gp("b", "save", "/Games/X/Two")];
         let s = suggest(&remote[..1], &[file("w-save")], &two);
         assert!(s[0].confidence < CONFIDENT);
+    }
+
+    #[test]
+    fn folders_on_different_levels_are_never_paired_automatically() {
+        for (theirs, here) in [
+            ("/Users/me/.config/Quest/Saves", r"C:\Users\Me\AppData\Roaming\Quest"),
+            ("/Users/me/Library/Application Support/Quest/Saved Games", r"C:\Users\Me\Saved Games\Quest"),
+        ] {
+            let s = suggest(&[root("r", "save", theirs)], &[file("r")], &[gp("l", "save", here)]);
+            assert!(s[0].confidence < CONFIDENT, "{theirs} → {here}: {:?}", s[0]);
+            assert_eq!(s[0].local_path.as_deref(), Some(here), "still offered in Sync Pairs");
+        }
     }
 
     #[test]

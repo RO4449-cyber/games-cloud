@@ -562,6 +562,9 @@ pub fn sync_all(ctx: &Ctx, cloud: &Cloud, running: &HashSet<String>) -> AppResul
     };
     store_devices(&*ctx.conn()?, &manifest, &ctx.settings.device_id)?;
     rep.devices = manifest.devices.len();
+    if ctx.settings.library.auto_find_saves {
+        expect_saves(ctx, &manifest, running)?;
+    }
 
     let games: Vec<(String, String)> = {
         let conn = ctx.conn()?;
@@ -590,6 +593,34 @@ pub fn sync_all(ctx: &Ctx, cloud: &Cloud, running: &HashSet<String>) -> AppResul
     rep.queue.offline |= q.offline;
     rep.queue.conflicts.extend(q.conflicts);
     Ok(rep)
+}
+
+/// Games installed here but never played have no save folder yet. When the cloud has saves
+/// for one, look up where they belong, so they are waiting before the first launch.
+fn expect_saves(ctx: &Ctx, manifest: &Manifest, running: &HashSet<String>) -> AppResult<()> {
+    let waiting: Vec<String> = {
+        let conn = ctx.conn()?;
+        let mut stmt = conn.prepare("SELECT id FROM games WHERE saves_managed = 0 AND NOT EXISTS (SELECT 1 FROM game_paths p WHERE p.game_id = games.id)")?;
+        let ids = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        let mut out = vec![];
+        for id in ids {
+            if !running.contains(&id) && manifest.games.get(&cloud_key(&conn, &id)?).is_some_and(|e| e.latest.is_some()) {
+                out.push(id);
+            }
+        }
+        out
+    };
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    // Not downloaded yet: a sync follows once it is.
+    let Ok(places) = crate::ludusavi::load(ctx.data_dir) else { return Ok(()) };
+    for id in waiting {
+        if let Err(e) = crate::autosaves::expect(ctx.db, &places, &id) {
+            log::warn!("save location for a cloud game: {e}");
+        }
+    }
+    Ok(())
 }
 
 pub fn sync_game(ctx: &Ctx, cloud: &Cloud, manifest: &Manifest, game_id: &str) -> AppResult<GameSync> {
@@ -1030,6 +1061,77 @@ pub mod tests {
         assert!(snaps.iter().any(|s| s.cloud == "remote"), "Mac's snapshots appear in PC's timeline");
         assert_eq!(mac.sync().games[0].action, "unchanged");
         assert_eq!(pc.sync().games[0].action, "unchanged");
+    }
+
+    const STARDEW: &str = "Stardew Valley:\n  files:\n    <winAppData>/StardewValley/Saves:\n      tags: [save]\n      when:\n        - os: windows\n    <winAppData>/StardewValley/default_options:\n      tags: [config]\n      when:\n        - os: windows\n    <home>/.config/StardewValley/Saves:\n      tags: [save]\n      when:\n        - os: mac\n";
+
+    /// The Mac with Stardew's real folder layout, already backed up to the cloud.
+    fn stardew_mac(remote: &Arc<dyn CloudProvider>) -> Device {
+        let mut mac = Device::new("Mac", remote.clone());
+        mac.saves = mac.dir.path().join(".config/StardewValley/Saves");
+        fs::create_dir_all(mac.saves.join("Farm_1")).unwrap();
+        {
+            let c = mac.db.lock().unwrap();
+            c.execute("DELETE FROM game_paths", []).unwrap();
+            savepaths::add(&c, &mac.game_id, "save", &mac.saves.to_string_lossy(), "macos", "ludusavi").unwrap();
+        }
+        mac.write("Farm_1/Farm_1", "year 1");
+        mac.write("Farm_1/SaveGameInfo", "info");
+        mac.sync();
+        mac
+    }
+
+    /// A PC with the game installed and no save location known. It is a Windows
+    /// folder tree inside a temp folder, so this runs on every system.
+    fn stardew_pc(remote: &Arc<dyn CloudProvider>) -> Device {
+        let mut pc = Device::new("PC", remote.clone());
+        let drive = pc.dir.path().join("pc");
+        fs::create_dir_all(drive.join("drive_c/users/player/AppData/Roaming")).unwrap();
+        pc.saves = drive.join("drive_c/users/player/AppData/Roaming/StardewValley/Saves");
+        {
+            let c = pc.db.lock().unwrap();
+            c.execute("DELETE FROM game_paths", []).unwrap();
+            c.execute("INSERT INTO bottles (id, kind, name, path, detected_at) VALUES ('b', 'wine', 'PC', ?1, 'x')", [drive.to_string_lossy()]).unwrap();
+            c.execute("UPDATE games SET source = 'wine', bottle_id = 'b'", []).unwrap();
+        }
+        let places = crate::ludusavi::parse_yaml(STARDEW.as_bytes()).unwrap();
+        fs::create_dir_all(pc.dir.path().join("ludusavi")).unwrap();
+        fs::write(pc.dir.path().join("ludusavi/index.json"), serde_json::to_vec(&places).unwrap()).unwrap();
+        pc
+    }
+
+    #[test]
+    fn a_new_pc_gets_the_saves_before_the_game_was_ever_played() {
+        let (_d, _down, remote) = cloud_dir();
+        let mac = stardew_mac(&remote);
+        let pc = stardew_pc(&remote);
+        assert!(!pc.saves.exists());
+        let rep = pc.sync();
+        assert_eq!(rep.games.len(), 1, "the game must not be skipped silently");
+        assert_eq!(rep.games[0].action, "restored", "{:?}", rep.games[0]);
+        assert_eq!((pc.read("Farm_1/Farm_1"), pc.read("Farm_1/SaveGameInfo")), ("year 1".into(), "info".into()));
+        assert_eq!(pc.sync().games[0].action, "unchanged");
+
+        // Played on the PC, then back on the Mac, without any mapping by hand.
+        pc.write("Farm_1/Farm_1", "year 2");
+        assert_eq!(pc.sync().games[0].action, "queued");
+        assert_eq!(mac.sync().games[0].action, "restored");
+        assert_eq!((mac.read("Farm_1/Farm_1"), mac.read("Farm_1/SaveGameInfo")), ("year 2".into(), "info".into()));
+        assert_eq!(pc.sync().games[0].action, "unchanged");
+    }
+
+    #[test]
+    fn a_pc_with_its_own_farm_is_asked_first() {
+        let (_d, _down, remote) = cloud_dir();
+        let mac = stardew_mac(&remote);
+        let pc = stardew_pc(&remote);
+        fs::create_dir_all(pc.saves.join("Other_2")).unwrap();
+        pc.write("Other_2/Other_2", "pc farm");
+        crate::autosaves::apply(&pc.db, &crate::ludusavi::parse_yaml(STARDEW.as_bytes()).unwrap(), None).unwrap();
+        assert_eq!(pc.sync().games[0].action, "conflict");
+        assert_eq!(pc.read("Other_2/Other_2"), "pc farm");
+        assert_eq!(mac.sync().games[0].action, "unchanged");
+        assert_eq!(mac.read("Farm_1/Farm_1"), "year 1");
     }
 
     #[test]
