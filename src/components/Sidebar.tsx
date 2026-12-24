@@ -1,12 +1,12 @@
 import clsx from "clsx";
 import { motion } from "framer-motion";
-import { Activity, ChartColumn, ChevronRight, Tv, CircleQuestionMark, Clock, Download, Folder, Gamepad2, Loader2, Plus, Search, Settings, Star, Stethoscope } from "lucide-react";
+import { Activity, ChartColumn, ChevronRight, Tv, CircleQuestionMark, Clock, Folder, Gamepad2, Plus, Search, Settings, Star, Stethoscope } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useApp, type View } from "../lib/store";
-import { useUpdates } from "../lib/updates";
 import { LogoMark } from "./Brand";
 import { CollectionDialog } from "./Organize";
 import { MOD } from "./Palette";
+import { UpdateIsland } from "./UpdateIsland";
 
 const NAV: { view: View; label: string; icon: ReactNode; section?: string }[] = [
   { view: "library", label: "Library", icon: <Gamepad2 size={17} /> },
@@ -64,7 +64,6 @@ export function Sidebar() {
       <CollectionDialog open={creating} onClose={() => setCreating(false)} collection={null} />
 
       <div className="relative space-y-2 p-3">
-        <UpdateButton />
         <div className="flex items-center gap-1">
           <NavItem active={view === "settings"} onClick={() => setView("settings")} icon={<Settings size={17} />} label="Settings" />
           <button onClick={() => useApp.getState().setBigPicture(true)} disabled={touring} aria-label="Big Picture" title="Big Picture: full screen, made for a controller"
@@ -76,43 +75,31 @@ export function Sidebar() {
             <CircleQuestionMark size={16} />
           </button>
         </div>
-        <motion.button
-          whileTap={{ scale: 0.98 }}
-          onClick={() => (google ? openSettings("account") : startSignIn())}
-          data-tour="account"
-          disabled={signingIn}
-          title={google ? "Account & Cloud settings" : "Sign in with Google to sync saves"}
-          className="group flex w-full items-center gap-3 rounded-lg glaze bg-white/[0.05] px-3 py-2.5 text-left ring-1 ring-line transition hover:ring-line-strong"
-        >
-          <span className="relative grid size-2.5 place-items-center">
-            {google && syncing && <span className="absolute size-2.5 animate-ping rounded-full bg-accent-500/60" />}
-            <span className={clsx("size-2 rounded-full", google ? (syncing ? "bg-accent-500" : idle ? "bg-amber-400" : "bg-emerald-400") : "bg-slate-500")} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-medium text-fg">{settings?.deviceName}</div>
-            <div className="truncate text-[11px] text-muted">
-              {google ? (syncing ? "Syncing…" : idle ? "Signed in · sync is off" : settings?.googleEmail ?? "Google Drive") : <>Local only · <span className="text-accent-400 group-hover:text-accent-300">Sign in</span></>}
+        <div>
+          <UpdateIsland />
+          <motion.button
+            whileTap={{ scale: 0.98 }}
+            onClick={() => (google ? openSettings("account") : startSignIn())}
+            data-tour="account"
+            disabled={signingIn}
+            title={google ? "Account & Cloud settings" : "Sign in with Google to sync saves"}
+            className="group relative flex w-full items-center gap-3 rounded-lg glaze bg-surface-2 px-3 py-2.5 text-left ring-1 ring-line transition hover:ring-line-strong"
+          >
+            <span className="relative grid size-2.5 place-items-center">
+              {google && syncing && <span className="absolute size-2.5 animate-ping rounded-full bg-accent-500/60" />}
+              <span className={clsx("size-2 rounded-full", google ? (syncing ? "bg-accent-500" : idle ? "bg-amber-400" : "bg-emerald-400") : "bg-slate-500")} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-medium text-fg">{settings?.deviceName}</div>
+              <div className="truncate text-[11px] text-muted">
+                {google ? (syncing ? "Syncing…" : idle ? "Signed in · sync is off" : settings?.googleEmail ?? "Google Drive") : <>Local only · <span className="text-accent-400 group-hover:text-accent-300">Sign in</span></>}
+              </div>
             </div>
-          </div>
-          <ChevronRight size={14} className="text-faint transition group-hover:translate-x-0.5 group-hover:text-muted" />
-        </motion.button>
+            <ChevronRight size={14} className="text-faint transition group-hover:translate-x-0.5 group-hover:text-muted" />
+          </motion.button>
+        </div>
       </div>
     </aside>
-  );
-}
-
-/** Only there while there is an update to install. */
-function UpdateButton() {
-  const { state, install } = useUpdates();
-  const playing = useApp((s) => Object.keys(s.running).length > 0);
-  if (state.status !== "available" && state.status !== "downloading") return null;
-  const busy = state.status === "downloading";
-  return (
-    <button onClick={() => void install()} disabled={busy || playing} title={playing ? "Quit your game first: the app restarts to update" : "Downloads the update and restarts the app"}
-      className="gloss flex w-full items-center gap-2.5 rounded-lg bg-accent-500 px-3 py-2 text-left text-xs font-medium text-on-accent transition hover:bg-accent-600 active:scale-[0.98] disabled:opacity-60">
-      {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-      <span className="flex-1">{busy ? `Updating${state.progress === null ? "…" : ` ${state.progress}%`}` : `Update to ${state.version}`}</span>
-    </button>
   );
 }
 

@@ -162,7 +162,7 @@ function AccountTab() {
 }
 
 function UpdateRow() {
-  const { state, check, install } = useUpdates();
+  const { state, check, download, restart } = useUpdates();
   const auto = useApp((s) => s.settings!.ui.checkUpdates);
   const saveSettings = useApp((s) => s.saveSettings);
   const playing = useApp((s) => Object.keys(s.running).length > 0);
@@ -170,15 +170,19 @@ function UpdateRow() {
     idle: "Get new versions from GitHub.",
     checking: "Checking…",
     current: "You have the latest version.",
-    available: state.status === "available" ? `Version ${state.version} is ready to install. The app restarts to update.` : "",
+    available: state.status === "available" ? `Version ${state.version} is available. You can keep using the app while it downloads.` : "",
     downloading: state.status === "downloading" ? `Downloading ${state.version}${state.progress === null ? "…" : ` · ${state.progress}%`}` : "",
-    failed: state.status === "failed" ? `Couldn't update: ${state.error}` : "",
+    ready: state.status === "ready" ? (playing ? "Quit your game first: the app restarts to update." : `Version ${state.version} is downloaded. Restart the app to update.`) : "",
+    installing: "Restarting…",
+    failed: state.status === "failed" ? `Couldn't ${state.version ? "update" : "check for updates"}: ${state.error}` : "",
   }[state.status];
   return (
     <>
       <Row icon={<Download size={17} />} title="Updates" desc={desc}>
-        {state.status === "available" ? <Button size="sm" variant="primary" disabled={playing} onClick={() => void install()}>Update and restart</Button>
-          : <Button size="sm" disabled={state.status === "checking" || state.status === "downloading"} onClick={() => void check()}>Check now</Button>}
+        {state.status === "available" ? <Button size="sm" variant="primary" onClick={() => void download()}>Download</Button>
+          : state.status === "ready" ? <Button size="sm" variant="primary" disabled={playing} onClick={() => void restart()}>Restart</Button>
+          : state.status === "failed" && state.version ? <Button size="sm" onClick={() => void download()}>Try again</Button>
+          : <Button size="sm" disabled={["checking", "downloading", "installing"].includes(state.status)} onClick={() => void check()}>Check now</Button>}
       </Row>
       <Row icon={<RefreshCw size={17} />} title="Check for updates automatically" desc="Once each time the app starts. Nothing installs until you say so.">
         <Toggle label="Check for updates automatically" checked={auto} onChange={(v) => saveSettings((x) => ({ ...x, ui: { ...x.ui, checkUpdates: v } }))} />
